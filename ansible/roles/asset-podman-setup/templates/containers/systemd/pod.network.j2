@@ -1,0 +1,14 @@
+# Podman network for the {{ appitem | capitalize }} pod, attached to the existing
+# systemd-networkd bridge {{ current_item.podman.network.br }} (see /etc/systemd/network/).
+[Network]
+NetworkName={{ current_item.podman.network.name }}
+Driver=bridge
+# Use the bridge created by systemd-networkd: netavark only plugs veth
+# ports into it, it does not create the bridge nor set its address
+PodmanArgs=--interface-name={{ current_item.podman.network.br }}
+Options=mode=unmanaged
+Subnet={{ current_item.podman.network.ipv4 }}
+Gateway={{ current_item.podman.network.ipv4 | ansible.utils.ipaddr('1') | ansible.builtin.split("/") | first }}
+# No aardvark-dns resolver on this network: the pod is the DNS server
+DisableDNS=true
+# IPv6 (/112) is added in a later step

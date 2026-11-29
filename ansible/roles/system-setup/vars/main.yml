@@ -1,0 +1,26 @@
+---
+debian_packages:
+  - python3-debian
+  - ca-certificates
+  - tio
+  - bind9-dnsutils
+
+debian_pkg_security:
+  - ufw
+  - apparmor
+  - apparmor-profiles
+  - apparmor-profiles-extra
+  - apparmor-utils
+  - auditd
+
+podman_packages:
+  - podman
+  - crun
+  - netavark
+  - aardvark-dns
+  - passt
+  - uidmap
+  - dbus-user-session
+  - catatonit
+  - acl
+  - systemd-container

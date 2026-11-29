@@ -1,0 +1,10 @@
+---
+- name: "Asset Podman network"
+  include_tasks:
+    file: "podman-network.yml"
+  loop: "{{ application.keys() | list }}"
+  loop_control:
+    loop_var: "appitem"
+  when: 
+    - application[appitem].podman.network is defined
+

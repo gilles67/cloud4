@@ -1,0 +1,144 @@
+---
+## Mapping
+- name: Mapping network interface
+  ansible.builtin.template:
+    src: udev/rules.d/70-net-names.rules.j2
+    dest: "/etc/udev/rules.d/70-net-names.rules"
+    owner: root
+    group: root
+    mode: '0644'
+  when: system.network.map is defined
+
+## Bond
+- name: Interface bond configuration
+  ansible.builtin.include_tasks: 
+    file: "network-bond.yml"
+  loop: "{{ system.network.bond.keys() | list }}"
+  when: system.network.bond is defined
+
+## Bridge
+- name: Interface bridge configuration
+  ansible.builtin.include_tasks: 
+    file: "network-bridge.yml"
+  loop: "{{ system.network.bridge.keys() | list }}"
+  when: system.network.bridge is defined
+
+## Interface
+- name: Configure network interface
+  ansible.builtin.template:
+    src: systemd/network/interface.j2
+    dest: "/etc/systemd/network/70-interface-{{ item }}.network"
+    owner: root
+    group: root
+    mode: '0644'
+  loop: "{{ system.network.iface.keys() | list }}"
+  when: system.network.iface is defined
+
+## Enable Router
+- name: Configure network kernel options
+  ansible.builtin.template:
+    src: sysctl.d/90-router.conf.j2
+    dest: "/etc/sysctl.d/90-router.conf"
+    owner: root
+    group: root
+    mode: '0644'
+  when: system.network.router is defined
+
+## Configure WAN Router
+- name: Configure Mangle and NAT tables (UFW)
+  ansible.builtin.template:
+    src: ufw/before.rules.j2
+    dest: "/etc/ufw/before.rules"
+    owner: root
+    group: root
+    mode: '0644'
+  when: system.network.router.wan is defined
+
+- name: Create resolv.conf 
+  ansible.builtin.template:
+    src: resolv.conf.j2
+    dest: "/etc/resolv.conf"
+    owner: root
+    group: root
+    mode: '0644'
+  when: system.network.router.wan.dns is defined
+
+## VRF
+- name: Configure VRF
+  ansible.builtin.template:
+    src: systemd/network/vrf.netdev.j2
+    dest: "/etc/systemd/network/10-{{ item }}.netdev"
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  loop: "{{ system.network.vrf.keys() | list }}"
+  when: system.network.vrf is defined
+
+- name: Configure VRF Interface
+  ansible.builtin.template:
+    src: systemd/network/vrf.network.j2
+    dest: "/etc/systemd/network/60-{{ item }}.network"
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  loop: "{{ system.network.vrf.keys() | list }}"
+  when: system.network.vrf is defined
+
+- name: Create iproute2 folder 
+  ansible.builtin.file:
+    path: /etc/iproute2/
+    state: directory
+    recurse: true
+    mode: '0755'
+  when: system.network.vrf is defined
+
+- name: Configure Route Table
+  ansible.builtin.template:
+    src: iproute2/rt_tables.j2
+    dest: "/etc/iproute2/rt_tables"
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  when: system.network.vrf is defined
+
+- name: Configure vrf kernel options
+  ansible.builtin.template:
+    src: sysctl.d/60-vrf.conf.j2
+    dest: "/etc/sysctl.d/60-vrf.conf"
+    owner: root
+    group: root
+    mode: '0644'
+  when: system.network.vrf is defined
+
+## Enable systemd-network
+- name: Remove network packages
+  ansible.builtin.apt:
+    name: "{{ item }}"
+    state: absent
+    purge: yes
+  loop: 
+    - ifupdown
+    - netplan.io
+    - network-manager
+    - dhcpcd-base
+  when: system.network.iface is defined
+
+- name: Remove interfaces file
+  ansible.builtin.file:
+    path: /etc/network/interfaces
+    state: absent
+  when: system.network.iface is defined
+
+- name: Enable systemd-networkd 
+  ansible.builtin.systemd_service:
+    name: systemd-networkd
+    enabled: true
+    state: started
+    masked: no
+  when: system.network.iface is defined
+
+
+

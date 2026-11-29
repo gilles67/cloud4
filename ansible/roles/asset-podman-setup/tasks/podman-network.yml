@@ -1,0 +1,69 @@
+---
+- set_fact: 
+    current_item: "{{ application[appitem] }}"
+
+# - name: Firewall bridge DNS (IPv6) allow
+#   ufw:
+#     rule: allow
+#     route: yes
+#     src: "{{ item.2 }}"
+#     dest: "{{ item.0 }}"
+#     proto: "{{ item.1 }}"
+#     port: "53"
+#   with_nested: 
+#     - "{{ current_item.network.dns | default(docker.network.dns) }}"
+#     - ["tcp", "udp"]
+#     - ["{{ current_item.network.ipv6 }}"]
+#   when:
+#    - ansible_distribution in ["Ubuntu"]
+#    - current_item.network.ipv6 is defined
+
+# - name: Firewall bridge DNS (IPv4) allow
+#   ufw:
+#     rule: allow
+#     route: yes
+#     src: "{{ item.2 }}"
+#     dest: "{{ item.0 }}"
+#     proto: "{{ item.1 }}"
+#     port: "53"
+#   with_nested: 
+#     - "{{ current_item.network.dnsv4 | default(docker.network.dnsv4) }}"
+#     - ["tcp", "udp"]
+#     - ["{{ current_item.network.ipv4 }}"]
+#   when:
+#    - ansible_distribution in ["Ubuntu"]
+#    - docker.network.dnsv4 is defined or current_item.network.dnsv4 is defined
+
+# Manage Interface (systemd-networkd)
+
+- name: Network device
+  ansible.builtin.template:
+    src: systemd/network/50-bridge.netdev.j2
+    dest: "/etc/systemd/network/50-bridge-{{ current_item.podman.network.br }}.netdev"
+    owner: root
+    group: root
+    mode: '0644'
+  when:
+   - current_item.podman.network.driver | default("bridge") == "bridge"
+
+
+- name: Network interface
+  ansible.builtin.template:
+    src: systemd/network/70-interface.network.j2
+    dest: "/etc/systemd/network/70-interface-{{ current_item.podman.network.br }}.network"
+    owner: root
+    group: root
+    mode: '0644'
+  when:
+   - current_item.podman.network.driver | default("bridge") == "bridge"
+
+# # Manage Interface (Quadlet)
+# - name: Network interface
+#   ansible.builtin.template:
+#     src: containers/systemd/pod.network.j2
+#     dest: "/etc/containers/systemd/{{ current_item.podman.network.name }}.network"
+#     owner: root
+#     group: root
+#     mode: '0644'
+#   when:
+#    - current_item.podman.network.driver | default("bridge") == "bridge"

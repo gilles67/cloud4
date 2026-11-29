@@ -1,0 +1,13 @@
+#
+# reserved values
+#
+255     local
+254     main
+253     default
+0       unspec
+#
+# local
+#
+{% for item in system.network.vrf %}
+{{ system.network.vrf[item].table }}     {{ item }}
+{% endfor %}

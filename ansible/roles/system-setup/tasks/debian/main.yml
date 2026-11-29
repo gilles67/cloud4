@@ -1,0 +1,39 @@
+## Setup Hostname
+- name: "Hostname"
+  ansible.builtin.hostname: 
+    name: "{{ inventory_hostname }}"
+
+## Timezone
+- name: "Configure timezone"
+  community.general.timezone:
+    hwclock: UTC
+    name: "{{ timezone }}"
+  when: timezone is defined
+
+## Packages
+- name: Debian Packages
+  ansible.builtin.include_tasks: 
+    file: "packages.yml"
+
+## Security
+- name: Security Setup
+  ansible.builtin.include_tasks: 
+    file: "security.yml"
+
+## Kernel
+- name: Kernel Setup (Proxmox)
+  ansible.builtin.include_tasks: 
+    file: "kernel.yml"
+  when: system.kernel is defined
+
+## Network
+- name: Network configuration
+  ansible.builtin.include_tasks: 
+    file: "network.yml"
+  when: system.network is defined
+
+## Container
+- name: Podman configuration
+  ansible.builtin.include_tasks: 
+    file: "podman.yml"
+  when: system.podman is defined

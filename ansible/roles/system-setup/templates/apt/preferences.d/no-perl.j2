@@ -1,0 +1,5 @@
+# /etc/apt/preferences.d/no-perl
+# Perl (beyond the essential perl-base) is forbidden on managed hosts
+Package: perl perl-modules-*
+Pin: release a=*
+Pin-Priority: -1

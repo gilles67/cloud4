@@ -1,0 +1,48 @@
+[Match]
+Name={{ item }}
+
+[Network]
+{% if system.network.iface[item].ip is defined  %}
+{% for ip in system.network.iface[item].ip %}
+Address={{ ip.address }}
+{% if ip.gateway is defined %}
+Gateway={{ ip.gateway }}
+{% endif %}
+{% if ip.dns is defined %}
+{% for dns in ip.dns %}
+DNS={{ dns }}
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% else %}
+DHCP={{ system.network.iface[item].dhcp | default ("yes") }}
+IPv6PrivacyExtensions=kernel
+{% endif %}
+{% if system.network.iface[item].vlan is defined %}
+{% for vlan in system.network.iface[item].vlan.keys() | list %}
+VLAN={{ item }}.{{ vlan }}
+{% endfor %}
+{% endif %}
+{% if system.network.iface[item].vrf is defined %}
+VRF={{ system.network.iface[item].vrf }}
+{% endif %}
+ConfigureWithoutCarrier={{ system.network.iface[item].without_carrier | default ("no") }}
+
+{% if system.network.router.wan.interface is defined %}
+{% if not item in system.network.router.wan.interface %}
+{% for ifwan in system.network.router.wan.interface.keys() %}
+{% for ip in system.network.iface[item].ip %}
+[Route]
+Destination={{ ip.address | ansible.utils.ipaddr('host/prefix') | ansible.utils.ipaddr('subnet') }}
+Table={{ system.network.vrf[system.network.router.wan.interface[ifwan].vrf].table }}
+Scope=link
+
+{% endfor %}
+{% endfor %}
+{% endif %}
+{% endif %}
+[Link]
+RequiredForOnline={{ system.network.iface[item].required | default ("yes") }}
+{% if system.network.iface[item].dhcp is defined and system.network.iface[item].dhcp == "ipv6" %}
+RequiredFamilyForOnline=ipv6
+{% endif %}

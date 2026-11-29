@@ -1,0 +1,4 @@
+# Rename network interfaces based on their PCI location
+{% for iface in system.network.map.keys() %}
+SUBSYSTEM=="net", ACTION=="add", KERNELS=="{{ system.network.map[iface].kernels }}", NAME="{{ iface }}"
+{% endfor %}

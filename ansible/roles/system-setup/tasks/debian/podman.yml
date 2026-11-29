@@ -1,0 +1,23 @@
+---
+- name: Install Podman
+  ansible.builtin.apt:
+    name: "{{ item }}"
+    state: present
+    install_recommends: no
+  loop: "{{ podman_packages }}"
+  when: podman_packages is defined
+
+- name: Create containers.conf.d folder 
+  ansible.builtin.file:
+    path: /etc/containers/containers.conf.d
+    state: directory
+    recurse: true
+    mode: '0755'
+
+- name: Configure firewall netavark options
+  ansible.builtin.template:
+    src: containers/containers.conf.d/50-firewall.conf
+    dest: "/etc/containers/containers.conf.d/50-firewall.conf"
+    owner: root
+    group: root
+    mode: '0644'

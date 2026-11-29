@@ -1,0 +1,6 @@
+# /etc/sysctl.d/60-vrf.conf
+# Sockets of the default VRF (router's own traffic: DNS, NTP, apt, podman)
+# receive replies coming back through the WAN VRFs (leaked default route).
+# Does not affect routed traffic between VRFs (isolated by routing tables).
+net.ipv4.tcp_l3mdev_accept = 1
+net.ipv4.udp_l3mdev_accept = 1

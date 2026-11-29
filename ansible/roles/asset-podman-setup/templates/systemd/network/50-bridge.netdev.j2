@@ -1,0 +1,8 @@
+# Bridge for the Podman hosted application: {{ appitem | capitalize }}
+[NetDev]
+Name={{ current_item.podman.network.br }}
+Kind=bridge
+
+[Bridge]
+# Only veth ports created by netavark, no physical uplink: no loop possible
+STP=no

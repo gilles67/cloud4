@@ -1,0 +1,16 @@
+---
+- name: Install packages
+  ansible.builtin.apt:
+    name: "{{ item }}"
+    state: present
+    install_recommends: no
+  loop: "{{ debian_packages }}"
+  when: debian_packages is defined
+
+- name: Remove packages
+  ansible.builtin.apt:
+    name: "{{ item }}"
+    state: absent
+    purge: yes
+  loop: "{{ debian_pkg_remove }}"
+  when: debian_pkg_remove is defined

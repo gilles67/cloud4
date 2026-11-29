@@ -1,0 +1,26 @@
+# Host address on the {{ appitem | capitalize }} Podman network
+[Match]
+Name={{ current_item.podman.network.br }}
+
+[Link]
+# No carrier until the pod is started: never block boot on it
+RequiredForOnline=no
+
+[Network]
+Address={{ current_item.podman.network.ipv4 | ansible.utils.ipaddr('1') }}
+# Keep the address even without any attached port, so the route to the
+# pod and the DHCP relay target exist before the container starts
+ConfigureWithoutCarrier=yes
+# IPv6 is configured in a later step
+LinkLocalAddressing=no
+IPv6AcceptRA=no
+
+{% if system.network.router.wan.interface is defined %}
+{% for ifwan in system.network.router.wan.interface.keys() %}
+[Route]
+Destination={{ current_item.podman.network.ipv4 }}
+Table={{ system.network.vrf[system.network.router.wan.interface[ifwan].vrf].table }}
+Scope=link
+
+{% endfor %}
+{% endif %}

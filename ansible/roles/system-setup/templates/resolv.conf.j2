@@ -1,0 +1,7 @@
+# /etc/resolv.conf - managed by Ansible, no resolver manager on this host.
+# The router uses its own DNS service (Technitium pod); the ISP 1 box is a
+# fallback while the pod is down (reachable thanks to udp_l3mdev_accept=1).
+{% for dnserver in system.network.router.dns %}
+nameserver {{ dnserver }}
+{% endfor %}
+options timeout:2 attempts:2

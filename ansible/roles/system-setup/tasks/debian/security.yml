@@ -1,0 +1,54 @@
+---
+# Install security packages
+- name: Install security packages
+  apt:
+    name: "{{ item }}"
+    state: present
+    install_recommends: no
+  loop: "{{ debian_pkg_security }}"
+
+# Configure Firewall
+- name: Firewall allow OpenSSH
+  community.general.ufw:
+    rule: allow
+    app: ssh
+
+- name: Firewall deny incoming
+  community.general.ufw:
+    direction: incoming
+    policy: deny
+
+- name: Firewall deny routed
+  community.general.ufw:
+    direction: routed
+    policy: deny
+
+- name: Firewall allow outgoing
+  community.general.ufw:
+    direction: outgoing
+    policy: allow
+
+- name: Firewall activate logs
+  community.general.ufw:
+    logging: 'medium'
+
+- name: Firewall enable
+  community.general.ufw:
+    state: enabled
+
+### SSH Access
+- name: Add root user ssh keys
+  ansible.posix.authorized_key:
+    user: root
+    state: present
+    key: "{{ item }}"
+  loop: "{{ system.user.root.authorized_keys }}"
+
+### Block Perl
+- name: Block Perl installation
+  ansible.builtin.template:
+    src: apt/preferences.d/no-perl.j2
+    dest: "/etc/apt/preferences.d/no-perl"
+    owner: root
+    group: root
+    mode: '0644'

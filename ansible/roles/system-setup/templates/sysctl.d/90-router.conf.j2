@@ -1,0 +1,13 @@
+# Route IPv4 between the LAN bridges and the WANs
+net.ipv4.ip_forward = 1
+
+# Loose reverse path filtering: with policy routing a packet may arrive on
+# a WAN that is not the current default route (inbound on the backup link)
+net.ipv4.conf.all.rp_filter = 2
+net.ipv4.conf.default.rp_filter = 2
+
+# A router does not accept ICMP redirects
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.default.send_redirects = 0

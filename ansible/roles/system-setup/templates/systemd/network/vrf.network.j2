@@ -1,0 +1,16 @@
+[Match]
+Name={{ item }}
+
+[RoutingPolicyRule]
+FirewallMark={{ system.network.vrf[item].table }}
+Table={{ system.network.vrf[item].table }}
+Family=both
+
+[Route]
+Destination=0.0.0.0/0
+Table=main
+Metric={{system.network.vrf[item].metric | default(100) }}
+
+[Link]
+ActivationPolicy=up
+RequiredForOnline=no

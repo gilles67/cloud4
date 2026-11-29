@@ -1,0 +1,17 @@
+[NetDev]
+Name={{ item }}
+Kind=bond
+
+[Bond]
+# LACP dynamic link aggregation
+Mode=802.3ad
+# Send LACPDUs every second (must match switch side: fast/short timeout)
+LACPTransmitRate=fast
+# Link monitoring interval
+MIIMonitorSec=100ms
+# Hash on IP + L4 ports for better distribution across links
+TransmitHashPolicy=layer3+4
+# Select aggregator with the highest total bandwidth
+AdSelect=bandwidth
+# Bond stays up as long as at least one member link is up
+MinLinks=1

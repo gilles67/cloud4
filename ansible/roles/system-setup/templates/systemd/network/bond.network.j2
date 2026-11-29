@@ -1,0 +1,13 @@
+[Match]
+Name={{ item }}
+
+[Link]
+RequiredForOnline=carrier
+
+[Network]
+LinkLocalAddressing=no
+IPv6AcceptRA=no
+ConfigureWithoutCarrier=yes
+{% for vlan in system.network.bond[item].vlans %}
+VLAN={{ item }}.{{ vlan }}
+{% endfor %}
