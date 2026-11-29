@@ -1,6 +1,6 @@
 ---
 ## Specific distribution
-- name: "{{ ansible_distribution }} Home System Setup"
+- name: "{{ ansible_facts['distribution'] }} Home System Setup"
   ansible.builtin.include_tasks: 
-    file: "{{ ansible_distribution | lower }}/main.yml"
+    file: "{{ ansible_facts['distribution'] | lower }}/main.yml"
   when: system is defined
