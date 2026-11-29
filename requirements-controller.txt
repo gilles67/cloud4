@@ -1,0 +1,9 @@
+# Python dependencies for the Ansible control node (uv tool environment).
+# Install or refresh from the repository root with:
+#   uv tool install --force ansible-core --with-requirements requirements-controller.txt
+
+# Community collections bundle (ansible.utils, community.general, ...)
+ansible
+
+# Required by the ansible.utils.ipaddr / ipv4 / ipv6 filters
+netaddr
