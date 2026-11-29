@@ -2,7 +2,7 @@
 Name={{ item }}
 
 [Network]
-{% if system.network.iface[item].ip is defined  %}
+{% if system.network.iface[item].ip is defined %}
 {% for ip in system.network.iface[item].ip %}
 Address={{ ip.address }}
 {% if ip.gateway is defined %}
@@ -45,4 +45,18 @@ Scope=link
 RequiredForOnline={{ system.network.iface[item].required | default ("yes") }}
 {% if system.network.iface[item].dhcp is defined and system.network.iface[item].dhcp == "ipv6" %}
 RequiredFamilyForOnline=ipv6
+{% endif %}
+
+{% if system.network.router.wan.interface is defined and item in system.network.router.wan.interface %}
+[DHCPv4]
+# Ignore ISP DNS servers and search domains: the router uses its own resolver
+UseDNS=no
+UseDomains=no
+
+[IPv6AcceptRA]
+UseDNS=no
+UseDomains=no
+
+[DHCPv6]
+UseDNS=no
 {% endif %}
