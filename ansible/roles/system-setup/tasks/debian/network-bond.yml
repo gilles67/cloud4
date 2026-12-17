@@ -22,9 +22,9 @@
     owner: root
     group: root
     mode: '0644'
-  when: system.network.bond[item].vlans is defined
+  when: (system.network.bond[item].vlans is defined) or (system.network.bond[item].vlans_name is defined)
 
-- name: Configure bond vlan device
+- name: Configure bond vlan numbered device 
   ansible.builtin.template:
     src: systemd/network/bond-vlan.netdev.j2
     dest: "/etc/systemd/network/40-bond-{{ item }}-vlan-{{ vlan }}.netdev"
@@ -35,3 +35,15 @@
   loop_control:
     loop_var: vlan
   when: system.network.bond[item].vlans is defined
+
+- name: Configure bond vlan named device 
+  ansible.builtin.template:
+    src: systemd/network/bond-vlan.netdev.j2
+    dest: "/etc/systemd/network/40-bond-{{ item }}-vlan-{{ vlan }}.netdev"
+    owner: root
+    group: root
+    mode: '0644'
+  loop: "{{ system.network.bond[item].vlans_name.keys() | list }}"
+  loop_control:
+    loop_var: vlan
+  when: system.network.bond[item].vlans_name is defined

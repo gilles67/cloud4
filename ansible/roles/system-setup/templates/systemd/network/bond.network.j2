@@ -8,6 +8,13 @@ RequiredForOnline=carrier
 LinkLocalAddressing=no
 IPv6AcceptRA=no
 ConfigureWithoutCarrier=yes
+{% if system.network.bond[item].vlans is defined %}
 {% for vlan in system.network.bond[item].vlans %}
 VLAN={{ item }}.{{ vlan }}
 {% endfor %}
+{% endif %}
+{% if system.network.bond[item].vlans_name is defined %}
+{% for vlan-name in system.network.bond[item].vlans_name %}
+VLAN={{ vlan-name }}
+{% endfor %}
+{% endif %}
