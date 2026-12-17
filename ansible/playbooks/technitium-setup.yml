@@ -2,3 +2,4 @@
 - hosts: all
   roles:
     - asset-podman-setup
+    - app-technitium-setup

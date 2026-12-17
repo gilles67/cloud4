@@ -1,0 +1,47 @@
+---
+# Common pod of an application, called by the application role with
+# include_role (tasks_from: pod.yml) after it has written its own quadlets
+# (.container, .volume, ...) in /etc/containers/systemd/.
+#
+# Input variables:
+#   podman_pod_app            application key in 'application' (required)
+#   podman_pod_sysctl         network sysctls of the pod (default: {})
+#   podman_pod_units_changed  true when the application quadlets changed
+#                             (default: false): the pod is then restarted
+#
+# Output fact 'podman_pod': name, ip, gateway, network, bridge, service.
+
+- name: "Pod settings: {{ podman_pod_app }}"
+  ansible.builtin.set_fact:
+    podman_pod:
+      name: "{{ podman_pod_app }}"
+      ip: "{{ _podman_pod_net.ipv4 | ansible.utils.ipaddr('2') | ansible.utils.ipaddr('address') }}"
+      gateway: "{{ _podman_pod_net.ipv4 | ansible.utils.ipaddr('1') | ansible.utils.ipaddr('address') }}"
+      network: "{{ _podman_pod_net.name }}"
+      bridge: "{{ _podman_pod_net.br }}"
+      service: "{{ podman_pod_app }}-pod.service"
+  vars:
+    _podman_pod_net: "{{ application[podman_pod_app].podman.network }}"
+
+- name: "Pod quadlet: {{ podman_pod_app }}"
+  ansible.builtin.template:
+    src: containers/systemd/app.pod.j2
+    dest: "/etc/containers/systemd/{{ podman_pod.name }}.pod"
+    owner: root
+    group: root
+    mode: '0644'
+  register: _podman_pod_quadlet
+
+- name: "Generate systemd units: {{ podman_pod_app }}"  # noqa: no-handler (must run before the start below)
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: _podman_pod_quadlet is changed or podman_pod_units_changed | default(false) | bool
+
+# Quadlet units are generated: they cannot be 'enabled', [Install] does it
+- name: "Start pod: {{ podman_pod_app }}"
+  ansible.builtin.systemd_service:
+    name: "{{ podman_pod.service }}"
+    state: >-
+      {{ 'restarted' if (_podman_pod_quadlet is changed
+                         or podman_pod_units_changed | default(false) | bool)
+         else 'started' }}

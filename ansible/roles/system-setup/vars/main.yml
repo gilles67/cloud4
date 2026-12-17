@@ -4,6 +4,7 @@ debian_packages:
   - ca-certificates
   - tio
   - bind9-dnsutils
+  - smartmontools
 
 debian_pkg_security:
   - ufw

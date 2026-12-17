@@ -1,0 +1,23 @@
+# {{ ansible_managed }}
+# Pod of the {{ podman_pod.name | capitalize }} application: dedicated address on the
+# {{ podman_pod.bridge }} bridge (systemd-networkd), host side gateway {{ podman_pod.gateway }}.
+[Unit]
+Description={{ podman_pod.name | capitalize }} pod
+Wants=network-online.target
+After=network-online.target
+
+[Pod]
+PodName={{ podman_pod.name }}
+Network={{ podman_pod.network }}.network
+IP={{ podman_pod.ip }}
+# Container root is mapped to an unprivileged host range, never host root
+UserNS=auto
+{% if podman_pod_sysctl | default({}) | length > 0 %}
+# Network sysctls belong to the pod (shared network namespace)
+{% for key, value in podman_pod_sysctl.items() %}
+PodmanArgs="--sysctl={{ key }}={{ value }}"
+{% endfor %}
+{% endif %}
+
+[Install]
+WantedBy=multi-user.target

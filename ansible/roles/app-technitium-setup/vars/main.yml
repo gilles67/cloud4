@@ -1,0 +1,31 @@
+---
+# Server settings accepted in application.technitium.dns.settings. They are
+# passed one by one to technitium_dns_set_server_settings (tasks/api.yml):
+# to support a new one, add it here and in that task.
+technitium_settings_supported:
+  - dnsServerDomain
+  - preferIPv6
+  - defaultRecordTtl
+  - dnssecValidation
+  - qnameMinimization
+  - randomizeName
+  - recursion
+  - recursionNetworkACL
+  - serveStale
+  - saveCache
+  - cacheMaximumEntries
+  - enableBlocking
+  - blockingType
+  - allowTxtBlockingReport
+  - blockListUrls
+  - blockListUpdateIntervalHours
+  - forwarders
+  - forwarderProtocol
+  - concurrentForwarding
+  - enableLogging
+  - loggingType
+  - logQueries
+  - useLocalTime
+  - maxLogFileDays
+  - enableInMemoryStats
+  - maxStatFileDays

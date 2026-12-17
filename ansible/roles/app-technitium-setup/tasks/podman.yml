@@ -1,0 +1,50 @@
+---
+# Application specific part of the pod: containers, volume, secret, image.
+# The pod itself (.pod quadlet, address, user namespace, start) is common to
+# every application and comes from asset-podman-setup (tasks/pod.yml).
+
+- name: Create quadlet folder
+  ansible.builtin.file:
+    path: /etc/containers/systemd
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Admin password secret
+  containers.podman.podman_secret:
+    name: "{{ technitium_secret_name }}"
+    data: "{{ technitium.admin_password }}"
+    state: present
+  no_log: true
+
+- name: Pull Technitium image
+  containers.podman.podman_image:
+    name: "{{ technitium.image }}"
+    tag: "{{ technitium.version }}"
+    state: present
+
+- name: Container and volume quadlets
+  ansible.builtin.template:
+    src: "containers/systemd/{{ item.src }}"
+    dest: "/etc/containers/systemd/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop:
+    - { src: technitium.container.j2, dest: "{{ technitium_pod_name }}.container" }
+    - { src: technitium-config.volume.j2, dest: "{{ technitium_pod_name }}-config.volume" }
+  register: technitium_quadlets
+
+- name: Technitium pod
+  ansible.builtin.include_role:
+    name: asset-podman-setup
+    tasks_from: pod.yml
+  vars:
+    podman_pod_app: "{{ technitium_pod_name }}"
+    podman_pod_units_changed: "{{ technitium_quadlets is changed }}"
+    podman_pod_sysctl:
+      # Bind ports 53 and 67 without CAP_NET_BIND_SERVICE
+      net.ipv4.ip_unprivileged_port_start: "{{ technitium.container.unprivileged_port_start }}"
+      # Wide source port range for outgoing queries (anti spoofing)
+      net.ipv4.ip_local_port_range: "1024 65535"

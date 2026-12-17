@@ -1,0 +1,8 @@
+---
+# Ansible collections not shipped with the 'ansible' package
+# (requirements-controller.txt). Install or refresh from ansible/ with:
+#   ansible-galaxy collection install -r requirements.yml
+collections:
+  # Technitium DNS Server API (app-technitium-setup)
+  - name: effectivelywild.technitium_dns
+    version: ">=1.1.2,<2.0.0"

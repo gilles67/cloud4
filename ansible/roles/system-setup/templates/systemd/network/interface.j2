@@ -27,6 +27,9 @@ VLAN={{ item }}.{{ vlan }}
 VRF={{ system.network.iface[item].vrf }}
 {% endif %}
 ConfigureWithoutCarrier={{ system.network.iface[item].without_carrier | default ("no") }}
+{% if system.network.iface[item].dhcp_server is defined %}
+DHCPServer=yes
+{% endif %}
 
 {% if system.network.router.wan.interface is defined %}
 {% if not item in system.network.router.wan.interface %}
@@ -34,7 +37,9 @@ ConfigureWithoutCarrier={{ system.network.iface[item].without_carrier | default 
 {% for ip in system.network.iface[item].ip %}
 [Route]
 Destination={{ ip.address | ansible.utils.ipaddr('host/prefix') | ansible.utils.ipaddr('subnet') }}
+{% if system.network.router.wan.interface[ifwan].vrf is defined %}
 Table={{ system.network.vrf[system.network.router.wan.interface[ifwan].vrf].table }}
+{% endif %}
 Scope=link
 
 {% endfor %}
@@ -59,4 +64,12 @@ UseDomains=no
 
 [DHCPv6]
 UseDNS=no
+
+{% endif %}
+{% if system.network.iface[item].dhcp_server is defined %}
+[DHCPServer]
+{% if system.network.iface[item].dhcp_server.relay is defined %}
+RelayTarget={{ system.network.iface[item].dhcp_server.relay }}
+
+{% endif %}
 {% endif %}

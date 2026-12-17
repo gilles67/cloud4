@@ -8,3 +8,7 @@
   when: 
     - application[appitem].podman.network is defined
 
+# Bridges and Podman networks must exist before the application roles start
+# their pods
+- name: Apply network changes
+  ansible.builtin.meta: flush_handlers

@@ -1,0 +1,63 @@
+---
+# Default values for application.technitium (inventory). Every key can be
+# overridden there; dictionaries are merged recursively.
+technitium_defaults:
+  # Container image, pinned: change the version to upgrade
+  image: docker.io/technitium/dns-server
+  version: "15.6.2"
+
+  # Web console administrator. The password is only applied when the server
+  # starts with an empty config volume; afterwards it is the API login.
+  # admin_password: "{{ vault_technitium_admin_password }}"   (required)
+  admin_user: admin
+
+  # Name the DNS server uses to identify itself (dnsServerDomain)
+  domain: "dns.{{ inventory_hostname }}"
+
+  container:
+    # Root file system read-only, /tmp and /run as tmpfs
+    read_only: true
+    # Capabilities added after dropping all of them. Ports 53 and 67 are
+    # opened through the pod sysctl net.ipv4.ip_unprivileged_port_start,
+    # so no capability is needed by default.
+    capabilities: []
+    # Lowest port the server may bind without CAP_NET_BIND_SERVICE
+    unprivileged_port_start: 53
+
+  web_console:
+    http_port: 5380
+    # Networks (CIDR) allowed to reach the web console and the API through
+    # the router. The router itself can always reach it.
+    allowed: []
+
+  dns:
+    # Networks (CIDR) allowed to query the server through the router.
+    # Empty: the networks of the bridges that relay DHCP to the pod.
+    clients: []
+    # Server settings, merged over the role ones (dnsServerDomain, recursion
+    # limited to the clients). Only the keys of vars/main.yml are accepted.
+    # An empty list clears forwarders, blockListUrls or recursionNetworkACL.
+    settings: {}
+    # Zones created when missing (never modified nor deleted):
+    #   - name: home
+    #     type: Primary            # Primary, Forwarder, ...
+    #   - name: corp.example
+    #     type: Forwarder
+    #     forwarder: 10.10.0.53
+    #     protocol: Udp
+    zones: []
+
+  dhcp:
+    # Create one DHCP scope per bridge whose dhcp_server.relay is the pod
+    enabled: true
+    # Default scope options, overridden by system.network.iface.<br>.dhcp_server
+    defaults:
+      pool_offset: 10
+      lease_time: 1d
+    # Per bridge overrides, same keys as dhcp_server plus 'name':
+    #   scopes: { br-user0: { name: user, lease_time: 4h } }
+    scopes: {}
+
+# Wait for the API after a (re)start: retries x delay seconds
+technitium_api_retries: 30
+technitium_api_delay: 2

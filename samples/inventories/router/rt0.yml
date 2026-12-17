@@ -1,0 +1,33 @@
+---
+all:
+  hosts:
+    rt0:
+      application:
+        technitium:
+          podman:
+            network:
+              name: pod-dns
+              br: br-pod-dns
+              ipv4: 10.3.128.0/28
+          # Store the password with ansible-vault (12 characters or more)
+          admin_password: "{{ vault_technitium_admin_password }}"
+          domain: dns.home
+          web_console:
+            allowed:
+              - 10.3.0.0/24
+          ipv4_address: 10.3.128.2
+          
+          dns:
+            # Raw /api/settings/set parameters (optional)
+            settings:
+              forwarders: []
+              enableBlocking: false
+            zones:
+              - name: home
+                type: Primary
+          # DHCP scopes come from system.network.iface.<bridge>.dhcp_server
+          # (bridges relaying to the pod). Optional per bridge overrides:
+          # dhcp:
+          #   scopes:
+          #     br-user0:
+          #       name: user

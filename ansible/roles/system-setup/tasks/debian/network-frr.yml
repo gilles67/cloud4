@@ -1,0 +1,26 @@
+---
+- name: Add FRR repository
+  deb822_repository:
+    name: frr-install-repo
+    types: deb
+    uris: https://deb.frrouting.org/frr
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: frr-stable
+    architectures: amd64
+    signed_by: https://deb.frrouting.org/frr/keys.gpg
+
+- name: Upgrade Packages with FRR repository
+  ansible.builtin.apt:
+    upgrade: yes
+    update_cache: yes
+
+- name: Install FRR
+  ansible.builtin.apt:
+    name: "{{ item }}"
+    state: present
+    install_recommends: no
+    update_cache: yes
+  loop: 
+      - "frr"
+      - "frr-pythontools"
+

@@ -1,0 +1,51 @@
+---
+# Routed policy is 'deny' (system-setup): open only what the pod needs.
+# The router itself reaches the pod through OUTPUT (allowed).
+
+- name: Firewall DNS queries to the pod
+  community.general.ufw:
+    rule: allow
+    route: true
+    from_ip: "{{ item.0 }}"
+    to_ip: "{{ technitium_pod_ip }}"
+    to_port: "53"
+    proto: "{{ item.1 }}"
+    comment: "technitium dns"
+  loop: "{{ technitium_dns_clients | product(['tcp', 'udp']) | list }}"
+
+- name: Firewall web console to the pod
+  community.general.ufw:
+    rule: allow
+    route: true
+    from_ip: "{{ item }}"
+    to_ip: "{{ technitium_pod_ip }}"
+    to_port: "{{ technitium.web_console.http_port | string }}"
+    proto: tcp
+    comment: "technitium web console"
+  loop: "{{ technitium.web_console.allowed }}"
+
+# Recursive resolution, forwarders and block list downloads
+- name: Firewall pod outbound through the WAN uplinks
+  community.general.ufw:
+    rule: allow
+    route: true
+    interface_in: "{{ podman_pod.bridge }}"
+    interface_out: "{{ item }}"
+    from_ip: "{{ technitium_pod_ip }}"
+    comment: "technitium outbound"
+  loop: "{{ system.network.router.wan.interface.keys() | list }}"
+  when: system.network.router.wan.interface is defined
+
+# DHCP replies go back to the relay agent (giaddr) on the router, port 67
+- name: Firewall DHCP replies from the pod to the relay agent
+  community.general.ufw:
+    rule: allow
+    direction: in
+    interface: "{{ podman_pod.bridge }}"
+    from_ip: "{{ technitium_pod_ip }}"
+    to_port: "67"
+    proto: udp
+    comment: "technitium dhcp relay"
+  when:
+    - technitium.dhcp.enabled | bool
+    - technitium_relay_networks | length > 0

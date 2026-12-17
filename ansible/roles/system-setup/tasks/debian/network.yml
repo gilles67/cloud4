@@ -113,6 +113,16 @@
     mode: '0644'
   when: system.network.vrf is defined
 
+- name: Disable bridge netfilter
+  ansible.builtin.template:
+    src: sysctl.d/90-bridge-no-netfilter.conf.j2
+    dest: "/etc/sysctl.d/90-bridge-no-netfilter.conf"
+    owner: root
+    group: root
+    mode: '0644'
+  when: system.network.vrf is defined
+
+
 ## Enable systemd-network
 - name: Remove network packages
   ansible.builtin.apt:
@@ -140,5 +150,9 @@
     masked: no
   when: system.network.iface is defined
 
-
+## FRR
+- name: Network FRR
+  ansible.builtin.include_tasks: 
+    file: "network-frr.yml"
+  when: system.network.frr is defined
 

@@ -1,0 +1,6 @@
+# The Proxmox kernel has br_netfilter built in and enabled: bridged (layer 2)
+# frames must not go through iptables/conntrack. Routed traffic is still
+# filtered by ufw as usual.
+net.bridge.bridge-nf-call-iptables = 0
+net.bridge.bridge-nf-call-ip6tables = 0
+net.bridge.bridge-nf-call-arptables = 0

@@ -1,0 +1,131 @@
+---
+# Server configuration with the effectivelywild.technitium_dns collection.
+# The API is reached from the router itself (pod gateway), not from the
+# control node: no firewall rule is needed for Ansible.
+
+- name: Technitium API
+  vars:
+    technitium_api_url: "http://{{ technitium_pod_ip }}"
+    technitium_settings: >-
+      {{ {
+           'dnsServerDomain': technitium.domain,
+           'recursion': 'UseSpecifiedNetworkACL',
+           'recursionNetworkACL': technitium_dns_clients + [technitium_pod_network]
+         } | combine(technitium.dns.settings)
+           | technitium_settings_args(technitium_settings_supported) }}
+  module_defaults:
+    effectivelywild.technitium_dns.technitium_dns_set_server_settings: &technitium_api
+      api_url: "{{ technitium_api_url }}"
+      api_port: "{{ technitium.web_console.http_port }}"
+      api_token: "{{ technitium_api_token | default('') }}"
+      validate_certs: false
+    effectivelywild.technitium_dns.technitium_dns_zone: *technitium_api
+    effectivelywild.technitium_dns.technitium_dns_set_dhcp_scope: *technitium_api
+    effectivelywild.technitium_dns.technitium_dns_enable_dhcp_scope: *technitium_api
+  block:
+    # Session token, valid 30 minutes: enough for one run
+    - name: API login (waits for the server to start)
+      effectivelywild.technitium_dns.technitium_dns_login:
+        api_url: "{{ technitium_api_url }}"
+        api_port: "{{ technitium.web_console.http_port }}"
+        validate_certs: false
+        username: "{{ technitium.admin_user }}"
+        password: "{{ technitium.admin_password }}"
+        include_info: false
+      register: technitium_login
+      until: technitium_login is succeeded
+      retries: "{{ technitium_api_retries }}"
+      delay: "{{ technitium_api_delay }}"
+      check_mode: false
+      no_log: true
+
+    - name: API token
+      ansible.builtin.set_fact:
+        technitium_api_token: "{{ technitium_login.token }}"
+      no_log: true
+
+    # Only the settings listed in vars/main.yml can be given
+    - name: DNS settings
+      effectivelywild.technitium_dns.technitium_dns_set_server_settings:
+        dnsServerDomain: "{{ technitium_settings.dnsServerDomain | default(omit) }}"
+        preferIPv6: "{{ technitium_settings.preferIPv6 | default(omit) }}"
+        defaultRecordTtl: "{{ technitium_settings.defaultRecordTtl | default(omit) }}"
+        dnssecValidation: "{{ technitium_settings.dnssecValidation | default(omit) }}"
+        qnameMinimization: "{{ technitium_settings.qnameMinimization | default(omit) }}"
+        randomizeName: "{{ technitium_settings.randomizeName | default(omit) }}"
+        recursion: "{{ technitium_settings.recursion | default(omit) }}"
+        recursionNetworkACL: "{{ technitium_settings.recursionNetworkACL | default(omit) }}"
+        clear_recursionNetworkACL: "{{ technitium_settings.clear_recursionNetworkACL | default(omit) }}"
+        serveStale: "{{ technitium_settings.serveStale | default(omit) }}"
+        saveCache: "{{ technitium_settings.saveCache | default(omit) }}"
+        cacheMaximumEntries: "{{ technitium_settings.cacheMaximumEntries | default(omit) }}"
+        enableBlocking: "{{ technitium_settings.enableBlocking | default(omit) }}"
+        blockingType: "{{ technitium_settings.blockingType | default(omit) }}"
+        allowTxtBlockingReport: "{{ technitium_settings.allowTxtBlockingReport | default(omit) }}"
+        blockListUrls: "{{ technitium_settings.blockListUrls | default(omit) }}"
+        clear_blockListUrls: "{{ technitium_settings.clear_blockListUrls | default(omit) }}"
+        blockListUpdateIntervalHours: "{{ technitium_settings.blockListUpdateIntervalHours | default(omit) }}"
+        forwarders: "{{ technitium_settings.forwarders | default(omit) }}"
+        clear_forwarders: "{{ technitium_settings.clear_forwarders | default(omit) }}"
+        forwarderProtocol: "{{ technitium_settings.forwarderProtocol | default(omit) }}"
+        concurrentForwarding: "{{ technitium_settings.concurrentForwarding | default(omit) }}"
+        enableLogging: "{{ technitium_settings.enableLogging | default(omit) }}"
+        loggingType: "{{ technitium_settings.loggingType | default(omit) }}"
+        logQueries: "{{ technitium_settings.logQueries | default(omit) }}"
+        useLocalTime: "{{ technitium_settings.useLocalTime | default(omit) }}"
+        maxLogFileDays: "{{ technitium_settings.maxLogFileDays | default(omit) }}"
+        enableInMemoryStats: "{{ technitium_settings.enableInMemoryStats | default(omit) }}"
+        maxStatFileDays: "{{ technitium_settings.maxStatFileDays | default(omit) }}"
+
+    # Zones are only created when missing: records and options are managed
+    # in the web console (or by DHCP dynamic updates for the scope domains)
+    - name: DNS zones
+      effectivelywild.technitium_dns.technitium_dns_zone:
+        zone: "{{ item.name }}"
+        type: "{{ item.type | default('Primary') }}"
+        forwarder: "{{ item.forwarder | default(omit) }}"
+        protocol: "{{ item.protocol | default(omit) }}"
+        dnssecValidation: "{{ item.dnssecValidation | default(omit) }}"
+        primaryNameServerAddresses: "{{ item.primaryNameServerAddresses | default(omit) }}"
+        state: present
+      loop: >-
+        {{ (technitium.dns.zones
+            + (technitium_scopes | map(attribute='domain') | select | unique
+               | map('community.general.dict_kv', 'name') | list))
+           | unique(attribute='name') }}
+      loop_control:
+        label: "{{ item.name }}"
+
+    # One scope per bridge relayed to the pod: the relay agent address
+    # (giaddr) selects the scope. Scopes removed from the inventory are left
+    # in place: delete them in the web console.
+    - name: DHCP scopes
+      effectivelywild.technitium_dns.technitium_dns_set_dhcp_scope:
+        name: "{{ item.name }}"
+        startingAddress: "{{ item.params.startingAddress }}"
+        endingAddress: "{{ item.params.endingAddress }}"
+        subnetMask: "{{ item.params.subnetMask }}"
+        routerAddress: "{{ item.params.routerAddress }}"
+        leaseTimeDays: "{{ item.params.leaseTimeDays }}"
+        leaseTimeHours: "{{ item.params.leaseTimeHours }}"
+        leaseTimeMinutes: "{{ item.params.leaseTimeMinutes }}"
+        useThisDnsServer: "{{ item.params.useThisDnsServer }}"
+        dnsServers: "{{ item.params.dnsServers }}"
+        domainName: "{{ item.params.domainName }}"
+        domainSearchList: "{{ item.params.domainSearchList }}"
+        dnsUpdates: "{{ item.params.dnsUpdates }}"
+        pingCheckEnabled: "{{ item.params.pingCheckEnabled }}"
+        exclusions: "{{ item.params.exclusions }}"
+        reservedLeases: "{{ item.params.reservedLeases }}"
+      loop: "{{ technitium_scopes }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # A scope created in check mode does not exist yet: nothing to enable
+    - name: Enable DHCP scopes
+      effectivelywild.technitium_dns.technitium_dns_enable_dhcp_scope:
+        name: "{{ item.name }}"
+      loop: "{{ technitium_scopes }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: not ansible_check_mode

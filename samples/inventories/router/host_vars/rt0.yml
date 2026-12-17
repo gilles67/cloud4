@@ -1,0 +1,134 @@
+ansible_host: <ip>
+ansible_become_pass: "<strong password>"
+ansible_ssh_private_key_file: "~/.ssh/ansible"
+ansible_python_interpreter: "/usr/bin/python3"
+timezone: "<your time zone>"
+
+system:
+  kernel: 
+    proxmox: proxmox-kernel-7.0
+  user:
+    root:
+      authorized_keys:
+        - "<add your ssh key if you want to connect as root user>"
+
+  podman:
+
+  network:
+    map:
+      lan0:
+        mac: "<mac of lan0>"
+        kernels: "0000:02:00.0"
+      lan1:
+        mac: "<mac of lan1>"
+        kernels: "0000:03:00.0"
+      wan1:
+        mac: "<mac of wan1>"
+        kernels: "0000:04:00.0"
+      wan0:
+        mac: "<mac of wan0>"
+        kernels: "0000:01:00.0"
+
+    bond:
+      bd-lan0:
+        members:
+          - lan0
+          - lan1
+        vlans: [1,2,3,4,5,9] 
+
+    bridge:
+      br-net0:
+        members:
+          - bd-lan0.1
+      br-user0:
+        members:
+          - bd-lan0.2
+      br-server0:
+        members:
+          - bd-lan0.3
+      br-domotics0: 
+        members:
+          - bd-lan0.4
+      br-iot0:
+        members:
+          - bd-lan0.5
+      br-guest0:
+        members:
+          - bd-lan0.9
+
+    iface:
+      wan0:
+        dhcp: yes
+        required: no
+        vrf: vrf-wan0
+      wan1:
+        dhcp: yes
+        required: no
+        vrf: vrf-wan1
+      br-net0:
+        ip:
+          - address: 10.3.0.254/24
+        without_carrier: yes
+        dhcp_server:
+          relay: 10.3.128.2
+      br-user0:
+        ip:
+          - address: 10.3.1.254/24
+        without_carrier: yes
+        dhcp_server:
+          relay: 10.3.128.2
+
+      br-server0:
+        ip:
+          - address: 10.3.2.254/24
+        without_carrier: yes
+        dhcp_server:
+          relay: 10.3.128.2
+
+      br-domotics0:
+        ip:
+          - address: 10.3.3.254/24
+        without_carrier: yes
+        dhcp_server:
+          relay: 10.3.128.2
+
+      br-iot0:
+        ip:
+          - address: 10.3.4.254/24
+        without_carrier: yes
+        dhcp_server:
+          relay: 10.3.128.2
+
+      br-guest0:
+        ip:
+          - address: 172.16.9.254/24
+        without_carrier: yes
+        dhcp_server:
+          pool_offset: 10
+          pool_size: 240
+          lease_time: 10m
+          max_lease_time: 1h
+          dns:
+            - 1.1.1.1
+            - 8.8.8.8
+          domain: guest.home
+          
+
+    router:
+      wan:
+        interface:
+          wan0:
+            vrf: vrf-wan0
+          wan1:
+            vrf: vrf-wan1
+        dns:
+          - 10.3.128.2
+          - 192.168.1.1
+
+    vrf:
+      vrf-wan0:
+        table: 200
+        metric: 100
+      vrf-wan1:
+        table: 210
+        metric: 110

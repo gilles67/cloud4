@@ -13,7 +13,9 @@
 # Pin connections entering through a WAN to that WAN (replies use the same uplink)
 {% if system.network.router.wan.interface is defined %}
 {% for ifwan in system.network.router.wan.interface.keys() %}
+{% if system.network.router.wan.interface[ifwan].vrf is defined %}
 #-A PREROUTING -i {{ ifwan }} -m conntrack --ctstate NEW -j CONNMARK --set-mark {{ system.network.vrf[system.network.router.wan.interface[ifwan].vrf].table }}
+{% endif %}
 {% endfor %}
 #-A PREROUTING -j CONNMARK --restore-mark
 #-A OUTPUT -j CONNMARK --restore-mark

@@ -45,6 +45,7 @@
     mode: '0644'
   when:
    - current_item.podman.network.driver | default("bridge") == "bridge"
+  notify: Reload systemd-networkd
 
 
 - name: Network interface
@@ -56,14 +57,24 @@
     mode: '0644'
   when:
    - current_item.podman.network.driver | default("bridge") == "bridge"
+  notify: Reload systemd-networkd
 
-# # Manage Interface (Quadlet)
-# - name: Network interface
-#   ansible.builtin.template:
-#     src: containers/systemd/pod.network.j2
-#     dest: "/etc/containers/systemd/{{ current_item.podman.network.name }}.network"
-#     owner: root
-#     group: root
-#     mode: '0644'
-#   when:
-#    - current_item.podman.network.driver | default("bridge") == "bridge"
+# Manage Interface (Quadlet)
+- name: Create quadlet folder
+  ansible.builtin.file:
+    path: /etc/containers/systemd
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Podman network (quadlet)
+  ansible.builtin.template:
+    src: containers/systemd/pod.network.j2
+    dest: "/etc/containers/systemd/{{ current_item.podman.network.name }}.network"
+    owner: root
+    group: root
+    mode: '0644'
+  when:
+   - current_item.podman.network.driver | default("bridge") == "bridge"
+  notify: Reload systemd

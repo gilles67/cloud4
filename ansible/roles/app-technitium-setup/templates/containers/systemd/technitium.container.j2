@@ -1,0 +1,42 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Technitium DNS Server
+
+[Container]
+ContainerName={{ technitium_pod_name }}-server
+Image={{ technitium.image }}:{{ technitium.version }}
+Pull=missing
+Pod={{ technitium_pod_name }}.pod
+
+# Configuration, zones, DHCP leases and logs. ':U' re-owns the volume to the
+# container root at each start: UserNS=auto may pick another host range.
+Volume={{ technitium_pod_name }}-config.volume:/etc/dns:U
+
+# Admin password, only used to initialise an empty config volume
+Secret={{ technitium_secret_name }},type=env,target=DNS_SERVER_ADMIN_PASSWORD
+Environment=DNS_SERVER_DOMAIN={{ technitium.domain }}
+Environment=DNS_SERVER_WEB_SERVICE_HTTP_PORT={{ technitium.web_console.http_port }}
+
+# Least privilege
+DropCapability=ALL
+{% for cap in technitium.container.capabilities %}
+AddCapability={{ cap }}
+{% endfor %}
+NoNewPrivileges=true
+{% if technitium.container.read_only | bool %}
+ReadOnly=true
+ReadOnlyTmpfs=true
+{% endif %}
+
+HealthCmd=curl -fsS http://127.0.0.1:{{ technitium.web_console.http_port }}/api/dnsClient/healthCheck
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=20s
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

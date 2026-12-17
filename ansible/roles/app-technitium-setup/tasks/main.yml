@@ -1,0 +1,53 @@
+---
+# Technitium DNS Server in a rootful Podman pod (quadlet, UserNS=auto).
+# The bridge, the Podman network and the pod come from asset-podman-setup.
+
+- name: Technitium settings
+  ansible.builtin.set_fact:
+    technitium: "{{ technitium_defaults | combine(application.technitium, recursive=True) }}"
+    # Pod name = application key, required by asset-podman-setup (pod.yml)
+    technitium_pod_name: technitium
+    technitium_secret_name: technitium-admin-password
+
+- name: Check required settings
+  ansible.builtin.assert:
+    that:
+      - technitium.admin_password is defined
+      - technitium.admin_password | length >= 12
+      - technitium.podman.network.name is defined
+      - technitium.podman.network.br is defined
+      - technitium.podman.network.ipv4 is defined
+    fail_msg: >-
+      application.technitium needs admin_password (12 characters or more,
+      from Ansible Vault) and podman.network.{name,br,ipv4}
+    quiet: true
+
+## Containers (sets the podman_pod fact)
+- name: Technitium Podman pod
+  ansible.builtin.include_tasks:
+    file: "podman.yml"
+
+- name: Technitium addresses, DNS clients and DHCP scopes
+  ansible.builtin.set_fact:
+    technitium_pod_ip: "{{ podman_pod.ip }}"
+    technitium_pod_network: "{{ technitium.podman.network.ipv4 | ansible.utils.ipaddr('network/prefix') }}"
+    technitium_relay_networks: >-
+      {{ (system.network.iface | default({})) | technitium_relay_networks(podman_pod.ip) }}
+    technitium_scopes: >-
+      {{ ((system.network.iface | default({}))
+          | technitium_dhcp_scopes(podman_pod.ip, technitium.dhcp.defaults, technitium.dhcp.scopes))
+         if technitium.dhcp.enabled | bool else [] }}
+
+- name: Technitium DNS clients
+  ansible.builtin.set_fact:
+    technitium_dns_clients: "{{ technitium.dns.clients if technitium.dns.clients | length > 0 else technitium_relay_networks }}"
+
+## Firewall
+- name: Technitium firewall
+  ansible.builtin.include_tasks:
+    file: "firewall.yml"
+
+## Configuration through the HTTP API
+- name: Technitium configuration
+  ansible.builtin.include_tasks:
+    file: "api.yml"
