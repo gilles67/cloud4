@@ -38,7 +38,7 @@
 
 - name: Configure bond vlan named device 
   ansible.builtin.template:
-    src: systemd/network/bond-vlan.netdev.j2
+    src: systemd/network/bond-vlan-name.netdev.j2
     dest: "/etc/systemd/network/40-bond-{{ item }}-vlan-{{ vlan }}.netdev"
     owner: root
     group: root

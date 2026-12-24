@@ -14,7 +14,7 @@ VLAN={{ item }}.{{ vlan }}
 {% endfor %}
 {% endif %}
 {% if system.network.bond[item].vlans_name is defined %}
-{% for vlan-name in system.network.bond[item].vlans_name %}
-VLAN={{ vlan-name }}
+{% for vlan_name in system.network.bond[item].vlans_name %}
+VLAN={{ vlan_name }}
 {% endfor %}
 {% endif %}
