@@ -485,7 +485,7 @@ def zone_create(ctx):
             zone_set(ctx)
         return
     # Without an SOA, PowerDNS writes "a.misconfigured.dns.server.invalid"
-    soa = f"{servers[0]} hostmaster.{name} 0 10800 3600 604800 3600"
+    soa = f"{servers[0]} hostmaster.{name} 0 10800 3600 604800 300"
     ctx.change(f"create zone {name} ({ctx.args.kind})", "POST", "/zones", {
         "name": name,
         "kind": ctx.args.kind,

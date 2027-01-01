@@ -7,6 +7,16 @@
     group: root
     mode: '0755'
 
+# The configuration contains the API key. The container reads it through its
+# volume, the other users of the host cannot enter this folder.
+- name: Create private folder
+  ansible.builtin.file:
+    path: /opt/cloud4/pdns/auth
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
 - name: Create configuration folder
   ansible.builtin.file:
     path: /opt/cloud4/pdns/auth/config
@@ -18,16 +28,9 @@
     src: auth.conf.j2
     dest: /opt/cloud4/pdns/auth/config/pdns.conf
     mode: '0644'
+  # Never show the key with --diff
+  diff: false
   register: pdns_auth_config
-
-# The API key is generated on the host and never leaves it
-- name: Create secrets folder
-  ansible.builtin.file:
-    path: /opt/cloud4/pdns/auth/secrets
-    state: directory
-    owner: root
-    group: root
-    mode: '0700'
 
 - name: Install AppArmor profile
   ansible.builtin.template:

@@ -8,12 +8,8 @@ pdns_auth_version: 5.1.8
 pdns_dnsdist_image: docker.io/powerdns/powerdns/dnsdist-21
 pdns_dnsdist_version: 2.1.4
 
-pdns_auth_api: "http://{{ application.pdns.auth.ipv4 }}:8081/api/v1/servers/localhost"
-pdns_auth_headers:
-  X-API-Key: "{{ application.pdns.auth.api_key }}"
 # 10.3.1.0/24 -> 1.3.10.in-addr.arpa
 pdns_auth_reverse_zones: >-
   {{ application.pdns.auth.zones | selectattr('reverse', 'defined') | map(attribute='reverse')
      | map('regex_replace', '^(\d+)\.(\d+)\.(\d+)\.\d+/24$', '\3.\2.\1.in-addr.arpa') | list }}
 pdns_auth_zone_names: "{{ application.pdns.auth.zones | map(attribute='name') | list + pdns_auth_reverse_zones }}"
-pdns_auth_ns_zone: "{{ application.pdns.auth.nameserver.split('.', 1)[1] }}"

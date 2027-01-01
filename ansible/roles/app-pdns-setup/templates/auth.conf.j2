@@ -7,7 +7,7 @@ gsqlite3-dnssec=yes
 
 # First server name and contact of the new zones. The last value is the time
 # a missing name stays in the cache of the Recursor.
-default-soa-content={{ application.pdns.auth.nameserver }}. hostmaster.{{ pdns_auth_ns_zone }}. 0 10800 3600 604800 300
+default-soa-content={{ application.pdns.auth.nameserver }}. hostmaster.{{ application.pdns.auth.nameserver.split('.', 1)[1] }}. 0 10800 3600 604800 300
 
 # API used by Ansible from the host. The key comes from a Podman secret.
 api=yes
