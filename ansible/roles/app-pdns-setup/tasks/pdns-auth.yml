@@ -1,0 +1,65 @@
+---
+- name: Create configuration folder
+  ansible.builtin.file:
+    path: /opt/cloud4/pdns/auth/config
+    state: directory
+    mode: '0755'
+
+- name: Create PowerDNS Authoritative configuration
+  ansible.builtin.template:
+    src: auth.conf.j2
+    dest: /opt/cloud4/pdns/auth/config/pdns.conf
+    mode: '0644'
+  register: pdns_auth_config
+
+# The API key is generated on the host and never leaves it
+- name: Create secrets folder
+  ansible.builtin.file:
+    path: /opt/cloud4/pdns/auth/secrets
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Generate the API key
+  ansible.builtin.copy:
+    content: "{{ application.pdns.auth.api_key }}"
+    dest: /opt/cloud4/pdns/auth/secrets/api.conf
+
+- name: Give the API key to Podman
+  containers.podman.podman_secret:
+    name: pdns-auth-api
+    path: /opt/cloud4/pdns/auth/secrets/api.conf
+    state: present
+    skip_existing: true
+
+- name: Install AppArmor profile
+  ansible.builtin.template:
+    src: auth.apparmor.j2
+    dest: /etc/apparmor.d/pdns-auth
+    mode: '0644'
+
+- name: Load AppArmor profile
+  ansible.builtin.command: apparmor_parser -r /etc/apparmor.d/pdns-auth
+  changed_when: false
+
+- name: Pull PowerDNS Authoritative image
+  containers.podman.podman_image:
+    name: "{{ pdns_auth_image }}:{{ pdns_auth_version }}"
+
+- name: Create Quadlet container
+  ansible.builtin.template:
+    src: auth-quadlet.container.j2
+    dest: "/etc/containers/systemd/pdns-auth.container"
+    mode: '0644'
+  register: pdns_auth_quadlet
+
+- name: Start PowerDNS Authoritative
+  ansible.builtin.systemd_service:
+    name: pdns-auth
+    state: "{{ 'restarted' if pdns_auth_config is changed or pdns_auth_quadlet is changed else 'started' }}"
+    daemon_reload: true
+
+- name: Configure the zones
+  ansible.builtin.include_tasks:
+    file: "pdns-auth-zones.yml"

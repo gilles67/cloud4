@@ -16,6 +16,14 @@ incoming:
 
 dnssec:
   validation: validate
+{% if application.pdns.auth is defined %}
+  # Local names do not exist on the Internet: no DNSSEC validation for them
+  negative_trustanchors:
+    - name: {{ application.pdns.auth.nameserver.split('.') | last }}
+      reason: private zones
+    - name: 10.in-addr.arpa
+      reason: private reverse zones
+{% endif %}
 
 packetcache:
   # Otherwise an answer cached for one VLAN could be given to another one,
@@ -26,7 +34,15 @@ recursor:
 {% if application.pdns.recursor.rpzs is defined %}
   lua_dns_script: /etc/powerdns/filters.lua
 {% endif %}
-  # Everything goes to unfiltered public resolvers; port 853 means DNS over TLS
+{% if application.pdns.auth is defined %}
+  # Local zones, served by PowerDNS Authoritative
+  forward_zones:
+{% for zone in pdns_auth_zone_names %}
+    - zone: {{ zone }}
+      forwarders: ['{{ application.pdns.auth.ipv4 }}:53']
+{% endfor %}
+{% endif %}
+  # Everything else goes to unfiltered public resolvers; port 853 means DNS over TLS
   forward_zones_recurse:
     - zone: .
       forwarders:

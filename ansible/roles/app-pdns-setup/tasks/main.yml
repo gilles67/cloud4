@@ -1,4 +1,12 @@
 ---
+# Before the Recursor, which forwards the local zones to it
+- name: "Install PowerDNS Authoritative"
+  ansible.builtin.include_tasks:
+    file: "pdns-auth.yml"
+  when:
+    - application.pdns is defined
+    - application.pdns.auth is defined
+
 - name: "Install PowerDNS Recursor"
   ansible.builtin.include_tasks:
     file: "pdns-recursor.yml"

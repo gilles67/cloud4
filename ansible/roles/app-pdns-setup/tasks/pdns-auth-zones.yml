@@ -1,0 +1,62 @@
+---
+# Zones are created once. An existing zone is never changed nor deleted here:
+# its records belong to Kea and to the applications.
+- name: Read the API key
+  ansible.builtin.slurp:
+    src: /opt/cloud4/pdns/auth/secrets/api.conf
+  register: pdns_auth_api_file
+  no_log: true
+
+- name: Read the existing zones
+  ansible.builtin.uri:
+    url: "{{ pdns_auth_api }}/zones"
+    headers: "{{ pdns_auth_headers }}"
+  register: pdns_auth_existing
+  # The server may still be starting
+  retries: 15
+  delay: 2
+  until: pdns_auth_existing.status == 200
+
+- name: Create the missing zones
+  ansible.builtin.uri:
+    url: "{{ pdns_auth_api }}/zones"
+    method: POST
+    headers: "{{ pdns_auth_headers }}"
+    body_format: json
+    body:
+      name: "{{ item }}."
+      kind: Native
+      nameservers: ["{{ application.pdns.auth.nameserver }}."]
+    status_code: 201
+  loop: "{{ pdns_auth_zone_names }}"
+  when: item ~ '.' not in pdns_auth_existing.json | map(attribute='name')
+  changed_when: true
+
+- name: Read the zone of the name server
+  ansible.builtin.uri:
+    url: "{{ pdns_auth_api }}/zones/{{ pdns_auth_ns_zone }}."
+    headers: "{{ pdns_auth_headers }}"
+  register: pdns_auth_ns
+
+- name: Set the address of the name server
+  ansible.builtin.uri:
+    url: "{{ pdns_auth_api }}/zones/{{ pdns_auth_ns_zone }}."
+    method: PATCH
+    headers: "{{ pdns_auth_headers }}"
+    body_format: json
+    body:
+      rrsets:
+        - name: "{{ application.pdns.auth.nameserver }}."
+          type: A
+          ttl: 3600
+          changetype: REPLACE
+          records:
+            - content: "{{ application.pdns.auth.ipv4 }}"
+              disabled: false
+    status_code: 204
+  when: >-
+    application.pdns.auth.ipv4 not in pdns_auth_ns.json.rrsets
+    | selectattr('name', 'equalto', application.pdns.auth.nameserver ~ '.')
+    | selectattr('type', 'equalto', 'A')
+    | map(attribute='records') | flatten | map(attribute='content')
+  changed_when: true

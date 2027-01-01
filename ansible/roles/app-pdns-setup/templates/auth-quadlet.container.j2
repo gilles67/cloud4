@@ -1,0 +1,47 @@
+# PowerDNS Authoritative: local zones, queried by the Recursor.
+# Standalone container (no pod), on the {{ application.pdns.podman.network.br }} bridge (systemd-networkd).
+[Unit]
+Description=PowerDNS Authoritative
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=pdns-auth
+Image={{ pdns_auth_image }}:{{ pdns_auth_version }}
+Pull=missing
+
+Network={{ application.pdns.podman.network.name }}.network
+IP={{ application.pdns.auth.ipv4 }}
+# Container root is mapped to an unprivileged host range, never host root
+UserNS=auto
+# Bind port 53 without CAP_NET_BIND_SERVICE, in this container only
+Sysctl=net.ipv4.ip_unprivileged_port_start=53
+
+Volume=/opt/cloud4/pdns/auth/config:/etc/powerdns:ro
+# Zones (SQLite). The image provides an empty database on first use.
+# :U gives the volume to the UID range of the container at each start
+Volume=pdns-auth-data:/var/lib/powerdns:U
+# API key, readable by the user of the image only (pdns, uid 953)
+Secret=pdns-auth-api,type=mount,target=api.conf,uid=953,gid=953,mode=0400
+# Control socket, in memory only
+Tmpfs=/run/pdns:rw,nosuid,nodev,noexec,size=1m,mode=1777
+
+# Least privilege: port 53 is opened by the sysctl above, no capability needed
+DropCapability=ALL
+NoNewPrivileges=true
+ReadOnly=true
+PidsLimit=128
+# No Memory= key in the Podman 5.4 quadlets
+PodmanArgs=--memory=256m
+# Like the Recursor, this server creates a local socket, refused by the default
+# AppArmor profile with the Proxmox kernel (no AppArmor= key in Podman 5.4)
+PodmanArgs=--security-opt=apparmor=pdns-auth
+
+[Service]
+Restart=always
+RestartSec=5s
+# The first start pulls the image
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target
