@@ -5,12 +5,10 @@
     state: directory
     mode: '0755'
 
-- name: Create rpz folder 
-  ansible.builtin.file:
-    path: /opt/cloud4/pdns/recursor/config/rpz
-    state: directory
-    mode: '0755'
-  when:
+- name: Configure Recursor RPZs
+  ansible.builtin.include_tasks:
+    file: "pdns-recursor-rpzs.yml"
+  when: 
     - application.pdns.recursor.rpzs is defined
 
 - name: Create PowerDNS configuration
@@ -18,17 +16,14 @@
     src: recursor.j2
     dest: /opt/cloud4/pdns/recursor/config/recursor.yml
 
-- name: Create LUA Filter / Log script
-  ansible.builtin.template:
-    src: recursor-filters.lua.j2
-    dest: /opt/cloud4/pdns/recursor/config/filters.lua
-  when:
-    - application.pdns.recursor.rpzs is defined
-
 - name: Install AppArmor profile
   ansible.builtin.template:
     src: recursor.apparmor.j2
     dest: /etc/apparmor.d/pdns-recursor
+
+- name: Load AppArmor profile
+  ansible.builtin.command: apparmor_parser -r /etc/apparmor.d/pdns-recursor
+  changed_when: false
 
 - name: Pull PowerDNS Recursor image
   containers.podman.podman_image:
@@ -38,3 +33,9 @@
   ansible.builtin.template:
     src: recursor-quadlet.container.j2
     dest: "/etc/containers/systemd/pdns-recursor.container"
+
+- name: Start PowerDNS Recursor
+  ansible.builtin.systemd_service:
+    name: pdns-recursor
+    state: started
+    daemon_reload: true

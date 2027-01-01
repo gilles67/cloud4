@@ -1,0 +1,53 @@
+---
+- name: Create rpz folder 
+  ansible.builtin.file:
+    path: /opt/cloud4/pdns/recursor/config/rpz
+    state: directory
+    mode: '0755'
+  when:
+    - application.pdns.recursor.rpzs is defined
+
+- name: Create LUA Filter / Log script
+  ansible.builtin.template:
+    src: recursor-filters.lua.j2
+    dest: /opt/cloud4/pdns/recursor/config/filters.lua
+  when:
+    - application.pdns.recursor.rpzs is defined
+
+- name: Install fetch-rpz
+  ansible.builtin.copy:
+    src: fetch-rpz
+    dest: /usr/local/bin/fetch-rpz
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Create the update service
+  ansible.builtin.template:
+    src: fetch-rpz.service.j2
+    dest: /etc/systemd/system/fetch-rpz.service
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Create the update timer
+  ansible.builtin.copy:
+    src: fetch-rpz.timer
+    dest: /etc/systemd/system/fetch-rpz.timer
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Enable the update timer
+  ansible.builtin.systemd_service:
+    name: fetch-rpz.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+# Only when a list is missing: first install or new list in the inventory
+- name: Download the missing lists
+  ansible.builtin.command:
+    cmd: systemctl start fetch-rpz.service
+    creates: "/opt/cloud4/pdns/recursor/config/rpz/{{ item.name }}.rpz"
+  loop: "{{ application.pdns.recursor.rpzs }}"

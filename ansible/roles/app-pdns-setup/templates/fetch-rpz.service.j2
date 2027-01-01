@@ -1,0 +1,16 @@
+# Update the PowerDNS Recursor block lists, started by fetch-rpz.timer
+[Unit]
+Description=Update the PowerDNS Recursor block lists
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# One line per list. A refused list keeps its current file, stops the update
+# and leaves this unit in the failed state.
+{% for rpz in application.pdns.recursor.rpzs %}
+ExecStart=/usr/local/bin/fetch-rpz /opt/cloud4/pdns/recursor/config/rpz/{{ rpz.name }}.rpz {{ rpz.url | replace('%', '%%') }}
+{% endfor %}
+# Load the new lists, only if the Recursor is running (not on first install)
+ExecStart=/bin/sh -c 'if systemctl is-active --quiet pdns-recursor.service; then exec podman exec pdns-recursor rec_control reload-yaml; fi'
+TimeoutStartSec=10min

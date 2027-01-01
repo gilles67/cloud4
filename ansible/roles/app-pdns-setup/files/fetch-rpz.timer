@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily update of the PowerDNS Recursor block lists
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+RandomizedDelaySec=30min
+# Catch up at boot if the machine was off at that time
+Persistent=true
+
+[Install]
+WantedBy=timers.target

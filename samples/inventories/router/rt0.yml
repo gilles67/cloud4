@@ -13,7 +13,7 @@ all:
             ipv4: 100.64.128.2
             forwaders:
               - name: quad9
-                suffixes: [quad9.net]
+                subject_name: dns10.quad9.net
                 subnets: [9.9.9.10/32, 149.112.112.10/32]
                 port: 853
               - name: cloudflare
