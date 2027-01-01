@@ -67,8 +67,27 @@ UseDNS=no
 
 {% endif %}
 {% if system.network.iface[item].dhcp_server is defined %}
+{% set dhcp = system.network.iface[item].dhcp_server %}
 [DHCPServer]
-{% if system.network.iface[item].dhcp_server.relay is defined %}
-RelayTarget={{ system.network.iface[item].dhcp_server.relay }}
+{% if dhcp.relay is defined %}
+# Requests are forwarded to an external DHCP server
+RelayTarget={{ dhcp.relay }}
+{% else %}
+{% if dhcp.pool_offset is defined %}
+PoolOffset={{ dhcp.pool_offset }}
+{% endif %}
+{% if dhcp.pool_size is defined %}
+PoolSize={{ dhcp.pool_size }}
+{% endif %}
+{% if dhcp.lease_time is defined %}
+DefaultLeaseTimeSec={{ dhcp.lease_time }}
+{% endif %}
+{% if dhcp.max_lease_time is defined %}
+MaxLeaseTimeSec={{ dhcp.max_lease_time }}
+{% endif %}
+{% if dhcp.dns is defined %}
+EmitDNS=yes
+DNS={{ dhcp.dns | join(' ') }}
+{% endif %}
 {% endif %}
 {% endif %}
