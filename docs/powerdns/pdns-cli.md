@@ -1,15 +1,14 @@
 # pdns-cli: manage the PowerDNS Authoritative server
 
-`pdns-cli` manages the zones, records, TSIG keys and metadata of the PowerDNS Authoritative server through its HTTP API. It is used by hand, and by Ansible through three modules.
+`pdns-cli` manages the zones, records, TSIG keys and metadata of the PowerDNS Authoritative server through its HTTP API. It is used by hand, and by Ansible through the collection `h42.powerdns_auth`.
 
 ## Overview
 
 ```mermaid
 flowchart LR
-    A["Administrator (root)"] --> C["pdns-cli"]
-    P["Playbook"] --> M["pdns_record<br/>pdns_zone<br/>pdns_tsigkey"]
-    M -->|"--json"| C
-    F["/etc/pdns-cli.toml<br/>root, 0600"] --> C
+    A["Administrator"] -->|"options or variables"| C["pdns-cli"]
+    P["Playbook"] --> M["h42.powerdns_auth<br/>pdns_zone, pdns_record<br/>pdns_tsigkey, pdns_metadata"]
+    M -->|"variables, --json"| C
     C -->|"HTTP, X-API-Key"| S["pdns-auth"]
 ```
 
@@ -18,28 +17,43 @@ The modules contain no DNS rule: they run `pdns-cli` on the managed host.
 | Element | Path on the machine | Source in `ansible/` |
 | --- | --- | --- |
 | Command | `/usr/local/bin/pdns-cli` | `roles/app-pdns-setup/files/pdns-cli` |
-| Configuration | `/etc/pdns-cli.toml` | `roles/app-pdns-setup/templates/pdns-cli.toml.j2` |
 | Tasks | - | `roles/app-pdns-setup/tasks/pdns-cli.yml` |
-| Modules | - | `library/pdns_*.py` |
-| Shared code of the modules | - | `module_utils/pdns_cli.py` |
+| Collection | - | `collections/ansible_collections/h42/powerdns_auth/` |
 
 It needs Python 3.11 or later and its standard library only: no Perl.
 
 ## Installation
 
-1. Import `pdns-cli.yml` in the role, once `pdns-auth` is started.
-2. Set `application.pdns.auth.ipv4` in the inventory and `pdns_auth_api_key` in a vault or a task.
-3. `ansible.cfg` declares `library` and `module_utils`, so every role can use the modules.
+1. Import `pdns-cli.yml` in the role `app-pdns-setup`.
+2. `ansible.cfg` declares `./collections` in `collections_path`, so every role can use the collection.
 
-```toml
-url = "http://100.64.128.4:8081"
-api_key = "..."
-default_ttl = 3600   # optional
+## Connection
+
+The URL and the key of the API are required. There is no configuration file and no default value.
+
+| Setting | Option | Variable |
+| --- | --- | --- |
+| URL | `--url` | `PDNS_CLI_URL` |
+| Key | `--api-key` | `PDNS_CLI_API_KEY` |
+
+The option wins over the variable. If a value is missing, the command stops with code 2:
+
+```text
+pdns-cli: no API key: use --api-key or PDNS_CLI_API_KEY
 ```
+
+Prefer the variable for the key: an option is visible in the process list and in the shell history. To enter the key without showing it:
+
+```bash
+export PDNS_CLI_URL=http://100.64.128.4:8081
+read -rs PDNS_CLI_API_KEY && export PDNS_CLI_API_KEY
+```
+
+`sudo` usually removes these variables: set them in the root session.
 
 ## Commands
 
-Every command accepts `--json` and `--config FILE`. Commands that change something also accept `--check`, which shows the changes without doing them. Running a command twice changes nothing the second time.
+The options go after the action: `pdns-cli zone list --json`. Every command accepts `--url`, `--api-key` and `--json`. Commands that change something also accept `--check`, which shows the changes without doing them. Running a command twice changes nothing the second time.
 
 ### Records
 
@@ -55,6 +69,7 @@ pdns-cli record set _ldap._tcp.example.h42 SRV "0 5 389 nas.server.example.h42"
 - Names are always full names. The final dot is optional.
 - The zone is the longest existing zone that holds the name.
 - `add` refuses a different existing value. `set` replaces all the values. `delete` removes all the values, or only those given.
+- A new record has a TTL of 3600 seconds, unless `--ttl` is given.
 - Supported types: A, AAAA, CAA, CNAME, MX, NS, PTR, SRV, SSHFP, TLSA, TXT.
 - Write `--` before a value that starts with a dash.
 
@@ -101,54 +116,62 @@ pdns-cli metadata delete user.example.h42 TSIG-ALLOW-DNSUPDATE
 | Code | Meaning |
 | --- | --- |
 | 0 | Success, with or without a change |
-| 1 | Error: API, configuration, missing zone |
-| 2 | Wrong usage or invalid value |
+| 1 | Error: API, missing zone |
+| 2 | Wrong usage, invalid value, missing URL or key |
 | 3 | Conflict with an existing value, or name managed by Kea |
 
-## Ansible modules
+## Ansible collection
 
-The inventory is the reference: unlike `record add`, the modules replace a different value.
+The modules are in the collection `h42.powerdns_auth`. An Ansible collection name cannot contain a dash.
+
+The inventory is the reference: unlike `record add`, the modules replace a different value. `url` and `api_key` are required; the group `api` sets them once for all the modules:
 
 ```yaml
-- name: Create the zones
-  pdns_zone:
-    name: "{{ item }}"
-    nameservers: [pdns-auth.app.rt0.example.h42]
-  loop: [app.rt0.example.h42, 128.64.100.in-addr.arpa]
+- hosts: all
+  module_defaults:
+    group/h42.powerdns_auth.api:
+      url: http://100.64.128.4:8081
+      api_key: "{{ pdns_api_key }}"
+  tasks:
+    - name: Create the zones
+      h42.powerdns_auth.pdns_zone:
+        name: "{{ item }}"
+        nameservers: [pdns-auth.app.rt0.example.h42]
+      loop: [user.example.h42, app.rt0.example.h42, 128.64.100.in-addr.arpa]
 
-- name: Reserve the name of the recursor
-  pdns_record:
-    name: pdns-recursor.app.rt0.example.h42
-    value: 100.64.128.2
+    - name: Reserve the name of the recursor
+      h42.powerdns_auth.pdns_record:
+        name: pdns-recursor.app.rt0.example.h42
+        value: 100.64.128.2
 
-- name: Install the key of Kea DDNS
-  pdns_tsigkey:
-    name: kea-ddns
-    secret: "{{ kea_ddns_secret }}"
+    - name: Install the key of Kea DDNS
+      h42.powerdns_auth.pdns_tsigkey:
+        name: kea-ddns
+        secret: "{{ kea_ddns_secret }}"
+
+    - name: Allow Kea to update the zone
+      h42.powerdns_auth.pdns_metadata:
+        zone: user.example.h42
+        kind: TSIG-ALLOW-DNSUPDATE
+        value: [kea-ddns]
 ```
 
-| Module | Options |
+| Module | Options, besides `url` and `api_key` |
 | --- | --- |
-| `pdns_record` | `name`, `type` (A), `value`, `ttl`, `ptr` (true), `force`, `state` |
 | `pdns_zone` | `name`, `nameservers` (creation only), `kind` (Native), `force`, `state` |
+| `pdns_record` | `name`, `type` (A), `value`, `ttl`, `ptr` (true), `force`, `state` |
 | `pdns_tsigkey` | `name`, `algorithm` (hmac-sha256), `secret`, `state` |
+| `pdns_metadata` | `zone`, `kind`, `value`, `state` |
 
-- Full description: `ansible-doc -M library pdns_record`, from `ansible/`.
+- Full description: `ansible-doc h42.powerdns_auth.pdns_record`, from `ansible/`.
 - `force: true` is required to delete a zone or to change a name managed by Kea.
-- Check mode works, but a record cannot be checked before its zone exists.
-- Metadata has no module: use `pdns-cli --json` and its `changed` field.
-
-```yaml
-- name: Allow Kea to update the zone
-  ansible.builtin.command:
-    argv: [pdns-cli, metadata, set, user.example.h42, TSIG-ALLOW-DNSUPDATE, kea-ddns, --json]
-  register: result
-  changed_when: (result.stdout | from_json).changed
-```
+- Check mode works, but a record or a metadata cannot be checked before its zone exists.
 
 ## Security
 
-- The API key gives full control of the DNS server. It is read from a file, never from an argument, because arguments are visible in the process list. A file open to other users is refused.
+- The API key gives full control of the DNS server. Keep it in Ansible Vault, or in a file readable by root only.
+- With `--api-key`, the key is visible to every user of the host while the command runs. The modules use the variable, and hide the key in the Ansible logs.
+- `pdns-cli` never shows the key and never writes it to a file.
 - HTTP redirections and proxies are ignored, so the key only goes to the configured address.
 - Traffic is plain HTTP. Use it only from the host that runs `pdns-auth`.
 - TSIG secrets are hidden unless `--show-secret` is given. The modules never return them.

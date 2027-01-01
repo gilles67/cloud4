@@ -11,14 +11,13 @@ import ipaddress
 import json
 import os
 import re
-import stat
 import sys
-import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
 
-CONFIG_FILE = "/etc/pdns-cli.toml"
+URL_VARIABLE = "PDNS_CLI_URL"
+API_KEY_VARIABLE = "PDNS_CLI_API_KEY"
 DEFAULT_TTL = 3600
 TIMEOUT = 10
 
@@ -140,36 +139,23 @@ def zone_kind(text):
     return OLD_KINDS.get(text.lower(), text.capitalize())
 
 
-# --- Configuration and API --------------------------------------------------
+# --- Connection and API -----------------------------------------------------
 
 
-def load_config(path):
-    try:
-        with open(path, "rb") as file:
-            info = os.fstat(file.fileno())
-            if stat.S_IMODE(info.st_mode) & 0o077:
-                raise CliError(f"{path} is open to other users, expected mode 0600")
-            if info.st_uid not in (0, os.geteuid()):
-                raise CliError(f"{path} belongs to another user")
-            config = tomllib.load(file)
-    except OSError as error:
-        raise CliError(f"cannot read {path}: {error.strerror}") from None
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError):
-        # The parser message may quote the file, and so the key
-        raise CliError(f"{path} is not a valid TOML file") from None
-
-    unknown = set(config) - {"url", "api_key", "default_ttl"}
-    if unknown:
-        raise CliError(f"{path}: unknown setting: {', '.join(sorted(unknown))}")
-    for key in ("url", "api_key"):
-        if not isinstance(config.get(key), str) or not config[key]:
-            raise CliError(f"{path}: {key} is missing")
-    if not config["url"].startswith(("http://", "https://")):
-        raise CliError(f"{path}: url must start with http:// or https://")
-    ttl = config.setdefault("default_ttl", DEFAULT_TTL)
-    if type(ttl) is not int or ttl < 1:
-        raise CliError(f"{path}: default_ttl must be a positive number")
-    return config
+def connection(args):
+    """Return the URL and the key: option first, then environment variable."""
+    url = args.url or os.environ.get(URL_VARIABLE)
+    key = args.api_key or os.environ.get(API_KEY_VARIABLE)
+    if not url:
+        raise UsageError(f"no API URL: use --url or {URL_VARIABLE}")
+    if not key:
+        raise UsageError(f"no API key: use --api-key or {API_KEY_VARIABLE}")
+    if not re.fullmatch(r"https?://[!-~]+", url):
+        raise UsageError("the API URL must start with http:// or https://")
+    # Checked here because the error of the HTTP library would show the key
+    if not re.fullmatch(r"[!-~]+", key):
+        raise UsageError("the API key contains a space or an invalid character")
+    return url, key
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -180,9 +166,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Api:
-    def __init__(self, config):
-        self.base = config["url"].rstrip("/") + "/api/v1/servers/localhost"
-        self.key = config["api_key"]
+    def __init__(self, url, key):
+        self.base = url.rstrip("/") + "/api/v1/servers/localhost"
+        self.key = key
         # No proxy, even if one is set in the environment
         self.opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}), NoRedirect
@@ -232,10 +218,9 @@ def zone_path(zone):
 class Context:
     """State of one command: API, planned changes, result."""
 
-    def __init__(self, args, config):
+    def __init__(self, args):
         self.args = args
-        self.config = config
-        self.api = Api(config)
+        self.api = Api(*connection(args))
         self.plan = []
         self.warnings = []
         self.data = None
@@ -428,7 +413,7 @@ def record_add(ctx):
     zone, name, rtype, values = record_target(ctx)
     rrset = ctx.rrsets(zone, name).get(rtype)
     before = record_values(rrset)
-    ttl = ctx.args.ttl or (rrset["ttl"] if rrset else ctx.config["default_ttl"])
+    ttl = ctx.args.ttl or (rrset["ttl"] if rrset else DEFAULT_TTL)
     after = before | values
     if before and not ctx.args.append and (after != before or ttl != rrset["ttl"]):
         raise ConflictError(
@@ -442,7 +427,7 @@ def record_set(ctx):
     zone, name, rtype, values = record_target(ctx)
     rrset = ctx.rrsets(zone, name).get(rtype)
     before = record_values(rrset)
-    ttl = ctx.args.ttl or (rrset["ttl"] if rrset else ctx.config["default_ttl"])
+    ttl = ctx.args.ttl or (rrset["ttl"] if rrset else DEFAULT_TTL)
     plan_record(ctx, zone, name, rtype, before, values, ttl, values)
 
 
@@ -501,16 +486,15 @@ def zone_create(ctx):
         return
     # Without an SOA, PowerDNS writes "a.misconfigured.dns.server.invalid"
     soa = f"{servers[0]} hostmaster.{name} 0 10800 3600 604800 3600"
-    ttl = ctx.config["default_ttl"]
     ctx.change(f"create zone {name} ({ctx.args.kind})", "POST", "/zones", {
         "name": name,
         "kind": ctx.args.kind,
         "soa_edit_api": "DEFAULT",
         "nameservers": [],
         "rrsets": [
-            {"name": name, "type": "SOA", "ttl": ttl,
+            {"name": name, "type": "SOA", "ttl": DEFAULT_TTL,
              "records": [{"content": soa, "disabled": False}]},
-            {"name": name, "type": "NS", "ttl": ttl,
+            {"name": name, "type": "NS", "ttl": DEFAULT_TTL,
              "records": [{"content": s, "disabled": False}
                          for s in dict.fromkeys(servers)]},
         ],
@@ -656,8 +640,10 @@ def metadata_delete(ctx):
 def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", help="write the result in JSON")
-    common.add_argument("--config", default=CONFIG_FILE, metavar="FILE",
-                        help=f"configuration file (default: {CONFIG_FILE})")
+    common.add_argument("--url", help=f"URL of the API (or {URL_VARIABLE})")
+    common.add_argument("--api-key", metavar="KEY",
+                        help=f"key of the API (or {API_KEY_VARIABLE}, not visible"
+                             " in the process list)")
 
     change = argparse.ArgumentParser(add_help=False, parents=[common])
     change.add_argument("--check", action="store_true",
@@ -775,7 +761,7 @@ def print_table(rows):
 def main():
     args = build_parser().parse_args()
     try:
-        ctx = Context(args, load_config(args.config))
+        ctx = Context(args)
         args.function(ctx)
         ctx.apply()
     except CliError as error:

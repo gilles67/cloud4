@@ -5,6 +5,8 @@ import json
 from ansible.module_utils.basic import AnsibleModule
 
 COMMON_ARGS = {
+    "url": {"type": "str", "required": True},
+    "api_key": {"type": "str", "required": True, "no_log": True},
     "executable": {"type": "path", "default": "/usr/local/bin/pdns-cli"},
 }
 
@@ -23,7 +25,14 @@ def run(module, action, options=(), values=(), stdin=None):
     # After "--", a value that starts with a dash is not an option
     command += ["--", *values]
 
-    code, out, err = module.run_command(command, data=stdin)
+    # The environment is not visible in the process list, arguments are
+    environment = {
+        "PDNS_CLI_URL": module.params["url"],
+        "PDNS_CLI_API_KEY": module.params["api_key"],
+    }
+    code, out, err = module.run_command(
+        command, data=stdin, environ_update=environment
+    )
     try:
         result = json.loads(out)
     except ValueError:

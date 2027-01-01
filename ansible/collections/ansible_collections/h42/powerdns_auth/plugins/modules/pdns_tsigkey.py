@@ -6,6 +6,7 @@ module: pdns_tsigkey
 short_description: Manage the TSIG keys of a PowerDNS Authoritative server
 description:
   - Runs C(pdns-cli) on the managed host. The secret is never returned.
+extends_documentation_fragment: h42.powerdns_auth.pdns_cli
 options:
   name:
     description: Name of the key.
@@ -25,20 +26,21 @@ options:
     type: str
     choices: [present, absent]
     default: present
-  executable:
-    description: Path of C(pdns-cli).
-    type: path
-    default: /usr/local/bin/pdns-cli
 """
 
 EXAMPLES = r"""
 - name: Install the key of Kea DDNS
-  pdns_tsigkey:
+  h42.powerdns_auth.pdns_tsigkey:
+    url: http://100.64.128.4:8081
+    api_key: "{{ pdns_api_key }}"
     name: kea-ddns
     secret: "{{ kea_ddns_secret }}"
 """
 
-from ansible.module_utils.pdns_cli import create_module, run
+from ansible_collections.h42.powerdns_auth.plugins.module_utils.pdns_cli import (
+    create_module,
+    run,
+)
 
 
 def main():

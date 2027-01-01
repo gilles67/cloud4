@@ -1,0 +1,10 @@
+---
+requires_ansible: '>=2.16.0'
+
+# Allows "module_defaults: group/h42.powerdns_auth.api"
+action_groups:
+  api:
+    - pdns_metadata
+    - pdns_record
+    - pdns_tsigkey
+    - pdns_zone

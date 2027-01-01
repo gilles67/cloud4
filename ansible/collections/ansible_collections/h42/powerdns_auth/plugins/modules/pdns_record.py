@@ -7,6 +7,7 @@ short_description: Manage the records of a PowerDNS Authoritative server
 description:
   - Runs C(pdns-cli) on the managed host. The zone is found from the name.
   - An A or AAAA record also manages its PTR record.
+extends_documentation_fragment: h42.powerdns_auth.pdns_cli
 options:
   name:
     description: Full name of the record.
@@ -38,20 +39,21 @@ options:
     type: str
     choices: [present, absent]
     default: present
-  executable:
-    description: Path of C(pdns-cli).
-    type: path
-    default: /usr/local/bin/pdns-cli
 """
 
 EXAMPLES = r"""
 - name: Reserve the name of the recursor
-  pdns_record:
+  h42.powerdns_auth.pdns_record:
+    url: http://100.64.128.4:8081
+    api_key: "{{ pdns_api_key }}"
     name: pdns-recursor.app.rt0.example.h42
     value: 100.64.128.2
 """
 
-from ansible.module_utils.pdns_cli import create_module, run
+from ansible_collections.h42.powerdns_auth.plugins.module_utils.pdns_cli import (
+    create_module,
+    run,
+)
 
 
 def main():

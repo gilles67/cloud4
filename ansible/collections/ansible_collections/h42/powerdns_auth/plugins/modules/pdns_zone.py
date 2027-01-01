@@ -6,6 +6,7 @@ module: pdns_zone
 short_description: Manage the zones of a PowerDNS Authoritative server
 description:
   - Runs C(pdns-cli) on the managed host.
+extends_documentation_fragment: h42.powerdns_auth.pdns_cli
 options:
   name:
     description: Name of the zone.
@@ -14,7 +15,7 @@ options:
   nameservers:
     description:
       - Name servers of the zone. Required to create it.
-      - Used at creation only. Use M(pdns_record) to change the NS records later.
+      - Used at creation only. Use M(h42.powerdns_auth.pdns_record) to change the NS records later.
     type: list
     elements: str
   kind:
@@ -31,20 +32,21 @@ options:
     type: str
     choices: [present, absent]
     default: present
-  executable:
-    description: Path of C(pdns-cli).
-    type: path
-    default: /usr/local/bin/pdns-cli
 """
 
 EXAMPLES = r"""
 - name: Create the zone of the servers
-  pdns_zone:
+  h42.powerdns_auth.pdns_zone:
+    url: http://100.64.128.4:8081
+    api_key: "{{ pdns_api_key }}"
     name: server.example.h42
     nameservers: [pdns-auth.app.rt0.example.h42]
 """
 
-from ansible.module_utils.pdns_cli import create_module, run
+from ansible_collections.h42.powerdns_auth.plugins.module_utils.pdns_cli import (
+    create_module,
+    run,
+)
 
 
 def main():

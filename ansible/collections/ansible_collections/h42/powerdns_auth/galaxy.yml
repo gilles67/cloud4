@@ -1,0 +1,11 @@
+---
+namespace: h42
+name: powerdns_auth
+version: 1.0.0
+readme: README.md
+authors:
+  - gilles67 (https://github.com/gilles67)
+description: Manage a PowerDNS Authoritative server with pdns-cli
+license_file: LICENSE
+repository: https://github.com/gilles67/cloud4
+tags: [dns, powerdns]
