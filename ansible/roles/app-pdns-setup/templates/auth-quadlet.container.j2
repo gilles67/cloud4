@@ -21,8 +21,6 @@ Volume=/opt/cloud4/pdns/auth/config:/etc/powerdns:ro
 # Zones (SQLite). The image provides an empty database on first use.
 # :U gives the volume to the UID range of the container at each start
 Volume=pdns-auth-data:/var/lib/powerdns:U
-# API key, readable by the user of the image only (pdns, uid 953)
-Secret=pdns-auth-api,type=mount,target=api.conf,uid=953,gid=953,mode=0400
 # Control socket, in memory only
 Tmpfs=/run/pdns:rw,nosuid,nodev,noexec,size=1m,mode=1777
 

@@ -11,8 +11,8 @@ default-soa-content={{ application.pdns.auth.nameserver }}. hostmaster.{{ pdns_a
 
 # API used by Ansible from the host. The key comes from a Podman secret.
 api=yes
+api-key={{ application.pdns.auth.api_key }}
 webserver=yes
 webserver-address=0.0.0.0
 webserver-port=8081
 webserver-allow-from={{ application.pdns.podman.network.ipv4 | ansible.utils.ipaddr('1') | ansible.utils.ipaddr('address') }}
-include-dir=/run/secrets

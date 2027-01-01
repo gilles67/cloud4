@@ -1,0 +1,815 @@
+#!/usr/bin/env python3
+"""Manage the PowerDNS Authoritative server through its HTTP API.
+
+Python standard library only. Documentation: docs/powerdns/pdns-cli.md
+"""
+
+import argparse
+import base64
+import binascii
+import ipaddress
+import json
+import os
+import re
+import stat
+import sys
+import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
+
+CONFIG_FILE = "/etc/pdns-cli.toml"
+DEFAULT_TTL = 3600
+TIMEOUT = 10
+
+EXIT_ERROR = 1
+EXIT_USAGE = 2
+EXIT_CONFLICT = 3
+
+RECORD_TYPES = (
+    "A", "AAAA", "CAA", "CNAME", "MX", "NS", "PTR", "SRV", "SSHFP", "TLSA", "TXT",
+)
+ADDRESS_TYPES = ("A", "AAAA")
+ZONE_KINDS = ("Native", "Primary", "Secondary")
+# Names used by PowerDNS before version 4.5, still returned by the API
+OLD_KINDS = {"master": "Primary", "slave": "Secondary"}
+TSIG_ALGORITHMS = (
+    "hmac-sha256", "hmac-sha384", "hmac-sha512", "hmac-sha224", "hmac-sha1", "hmac-md5",
+)
+
+LABEL = re.compile(r"[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?")
+METADATA_KIND = re.compile(r"[A-Z0-9][A-Z0-9-]*")
+
+
+class CliError(Exception):
+    """Any failure reported to the user."""
+
+    code = EXIT_ERROR
+
+
+class UsageError(CliError):
+    code = EXIT_USAGE
+
+
+class ConflictError(CliError):
+    code = EXIT_CONFLICT
+
+
+# --- Values -----------------------------------------------------------------
+
+
+def parse_name(text):
+    """Return a checked, lower case, absolute name (with its final dot)."""
+    name = text.strip().lower().removesuffix(".")
+    labels = name.split(".")
+    checked = labels[1:] if labels[0] == "*" else labels
+    if len(name) > 253 or not checked or not all(LABEL.fullmatch(x) for x in checked):
+        raise UsageError(f"invalid name: {text!r}")
+    return name + "."
+
+
+def parse_value(rtype, text):
+    """Return a record value in the form used by PowerDNS."""
+    text = text.strip()
+    if not text or any(ord(c) < 32 for c in text):
+        raise UsageError(f"invalid {rtype} value: {text!r}")
+
+    if rtype in ADDRESS_TYPES:
+        try:
+            cls = ipaddress.IPv4Address if rtype == "A" else ipaddress.IPv6Address
+            return str(cls(text))
+        except ValueError:
+            raise UsageError(f"invalid {rtype} address: {text!r}") from None
+
+    if rtype in ("CNAME", "NS", "PTR"):
+        return parse_name(text)
+
+    if rtype in ("MX", "SRV"):
+        fields = text.split()
+        numbers, target = fields[:-1], fields[-1]
+        expected = 1 if rtype == "MX" else 3
+        if len(numbers) != expected or not all(
+            n.isascii() and n.isdigit() and int(n) <= 65535 for n in numbers
+        ):
+            form = "PRIORITY NAME" if rtype == "MX" else "PRIORITY WEIGHT PORT NAME"
+            raise UsageError(f"invalid {rtype} value: {text!r}, expected {form!r}")
+        # A single dot means "no service" (RFC 7505, RFC 2782)
+        target = "." if target == "." else parse_name(target)
+        return " ".join([str(int(n)) for n in numbers] + [target])
+
+    if rtype == "TXT" and not text.startswith('"'):
+        return quote_txt(text)
+
+    return text
+
+
+def quote_txt(text):
+    """Quote a text, in strings of 255 bytes at most."""
+    chunks, chunk, size = [], "", 0
+    for byte in text.encode():
+        if byte in b'"\\':
+            piece = "\\" + chr(byte)
+        elif 32 <= byte < 127:
+            piece = chr(byte)
+        else:
+            piece = f"\\{byte:03d}"
+        if size == 255:
+            chunks.append(chunk)
+            chunk, size = "", 0
+        chunk += piece
+        size += 1
+    chunks.append(chunk)
+    return " ".join(f'"{c}"' for c in chunks)
+
+
+def parse_ttl(text):
+    try:
+        ttl = int(text)
+    except ValueError:
+        ttl = -1
+    if not 1 <= ttl <= 2147483647:
+        raise argparse.ArgumentTypeError(f"invalid TTL: {text!r}")
+    return ttl
+
+
+def reverse_name(address):
+    return ipaddress.ip_address(address).reverse_pointer + "."
+
+
+def zone_kind(text):
+    return OLD_KINDS.get(text.lower(), text.capitalize())
+
+
+# --- Configuration and API --------------------------------------------------
+
+
+def load_config(path):
+    try:
+        with open(path, "rb") as file:
+            info = os.fstat(file.fileno())
+            if stat.S_IMODE(info.st_mode) & 0o077:
+                raise CliError(f"{path} is open to other users, expected mode 0600")
+            if info.st_uid not in (0, os.geteuid()):
+                raise CliError(f"{path} belongs to another user")
+            config = tomllib.load(file)
+    except OSError as error:
+        raise CliError(f"cannot read {path}: {error.strerror}") from None
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+        # The parser message may quote the file, and so the key
+        raise CliError(f"{path} is not a valid TOML file") from None
+
+    unknown = set(config) - {"url", "api_key", "default_ttl"}
+    if unknown:
+        raise CliError(f"{path}: unknown setting: {', '.join(sorted(unknown))}")
+    for key in ("url", "api_key"):
+        if not isinstance(config.get(key), str) or not config[key]:
+            raise CliError(f"{path}: {key} is missing")
+    if not config["url"].startswith(("http://", "https://")):
+        raise CliError(f"{path}: url must start with http:// or https://")
+    ttl = config.setdefault("default_ttl", DEFAULT_TTL)
+    if type(ttl) is not int or ttl < 1:
+        raise CliError(f"{path}: default_ttl must be a positive number")
+    return config
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirection would send the API key to another address."""
+
+    def redirect_request(self, *args):
+        return None
+
+
+class Api:
+    def __init__(self, config):
+        self.base = config["url"].rstrip("/") + "/api/v1/servers/localhost"
+        self.key = config["api_key"]
+        # No proxy, even if one is set in the environment
+        self.opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), NoRedirect
+        )
+
+    def call(self, method, path, body=None, missing_ok=False):
+        """Return the decoded answer, or None for an accepted 404."""
+        request = urllib.request.Request(
+            self.base + path,
+            method=method,
+            data=None if body is None else json.dumps(body).encode(),
+            headers={"X-API-Key": self.key, "Content-Type": "application/json"},
+        )
+        try:
+            with self.opener.open(request, timeout=TIMEOUT) as response:
+                data = response.read()
+            return json.loads(data) if data else {}
+        except urllib.error.HTTPError as error:
+            if error.code == 404 and missing_ok:
+                return None
+            if error.code == 401:
+                raise CliError("the API refused the key") from None
+            raise CliError(
+                f"{method} {path}: HTTP {error.code}: {self._reason(error)}"
+            ) from None
+        except urllib.error.URLError as error:
+            raise CliError(f"cannot reach the API: {error.reason}") from None
+        except (OSError, ValueError) as error:
+            raise CliError(f"invalid answer from the API: {error}") from None
+
+    @staticmethod
+    def _reason(error):
+        try:
+            return json.loads(error.read())["error"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return error.reason
+
+
+def zone_path(zone):
+    """Path of a zone. The id of the API is already encoded."""
+    return "/zones/" + zone["id"]
+
+
+# --- Command context --------------------------------------------------------
+
+
+class Context:
+    """State of one command: API, planned changes, result."""
+
+    def __init__(self, args, config):
+        self.args = args
+        self.config = config
+        self.api = Api(config)
+        self.plan = []
+        self.warnings = []
+        self.data = None
+        self._zones = None
+        self._names = {}
+
+    def change(self, text, method, path, body=None):
+        self.plan.append((text, method, path, body))
+
+    def apply(self):
+        """Run the plan. Everything was checked before the first call."""
+        if self.args.check:
+            return
+        for done, (text, method, path, body) in enumerate(self.plan):
+            try:
+                self.api.call(method, path, body)
+            except CliError as error:
+                if done:
+                    raise CliError(
+                        f"{error} (stopped after {done} of {len(self.plan)} changes,"
+                        " run the same command again to finish)"
+                    ) from None
+                raise
+
+    # Zones
+
+    def zones(self):
+        if self._zones is None:
+            self._zones = {z["name"].lower(): z for z in self.api.call("GET", "/zones")}
+        return self._zones
+
+    def zone(self, name):
+        zone = self.zones().get(name)
+        if zone is None:
+            raise CliError(f"zone {name} does not exist")
+        return zone
+
+    def find_zone(self, name):
+        """Return the longest zone that holds a name, or None."""
+        labels = name.split(".")
+        for start in range(len(labels) - 1):
+            zone = self.zones().get(".".join(labels[start:]))
+            if zone:
+                return zone
+        return None
+
+    # Records
+
+    def rrsets(self, zone, name):
+        """Return the record sets of a name, by type."""
+        if name not in self._names:
+            query = urllib.parse.urlencode({"rrset_name": name})
+            answer = self.api.call("GET", f"{zone_path(zone)}?{query}")
+            # Old versions ignore the filter and return the whole zone
+            self._names[name] = {
+                r["type"]: r for r in answer["rrsets"] if r["name"].lower() == name
+            }
+        return self._names[name]
+
+    def check_owner(self, zone, name):
+        """Refuse a name registered by Kea: it has a DHCID record."""
+        if "DHCID" not in self.rrsets(zone, name):
+            return
+        if not self.args.force:
+            raise ConflictError(
+                f"{name} is managed by Kea (DHCID record), use --force to change it"
+            )
+        self.warnings.append(f"{name} is managed by Kea, which may change it again")
+
+    def patch(self, zone, name, rtype, values, ttl):
+        """Plan the replacement of a record set. No value: deletion."""
+        rrset = {"name": name, "type": rtype}
+        if values:
+            rrset |= {
+                "changetype": "REPLACE",
+                "ttl": ttl,
+                "records": [{"content": v, "disabled": d} for v, d in values.items()],
+            }
+            text = f"set {name} {ttl} {rtype} {', '.join(values)}"
+        else:
+            rrset["changetype"] = "DELETE"
+            text = f"delete {name} {rtype}"
+        self.change(text, "PATCH", zone_path(zone), {"rrsets": [rrset]})
+
+
+def record_values(rrset):
+    """Return {value: disabled} for a record set."""
+    if not rrset:
+        return {}
+    result = {}
+    for record in rrset["records"]:
+        value = record["content"]
+        try:
+            value = parse_value(rrset["type"], value)
+        except UsageError:
+            pass  # Keep what another tool wrote
+        result[value] = record["disabled"]
+    return result
+
+
+# --- Records ----------------------------------------------------------------
+
+
+def record_target(ctx):
+    """Return (zone, name, type, values) from the arguments."""
+    name = parse_name(ctx.args.name)
+    rtype = ctx.args.type
+    values = {parse_value(rtype, v): False for v in ctx.args.value}
+    zone = ctx.find_zone(name)
+    if zone is None:
+        raise CliError(f"no zone holds {name}")
+    return zone, name, rtype, values
+
+
+def wants_ptr(ctx, name, rtype):
+    return rtype in ADDRESS_TYPES and not ctx.args.no_ptr and not name.startswith("*.")
+
+
+def plan_ptr_add(ctx, name, address, ttl):
+    pointer = reverse_name(address)
+    zone = ctx.find_zone(pointer)
+    if zone is None:
+        raise CliError(f"no reverse zone holds {pointer}, create it or use --no-ptr")
+    current = record_values(ctx.rrsets(zone, pointer).get("PTR"))
+    if current.get(name) is False:
+        return
+    others = [value for value in current if value != name]
+    if others:
+        if "DHCID" not in ctx.rrsets(zone, pointer):
+            raise ConflictError(
+                f"{address} already points to {', '.join(others)}, use --no-ptr"
+            )
+        ctx.check_owner(zone, pointer)
+    ctx.patch(zone, pointer, "PTR", {name: False}, ttl)
+
+
+def plan_ptr_delete(ctx, name, address):
+    pointer = reverse_name(address)
+    zone = ctx.find_zone(pointer)
+    if zone is None:
+        return
+    rrset = ctx.rrsets(zone, pointer).get("PTR")
+    current = record_values(rrset)
+    if name in current:
+        del current[name]
+        ctx.patch(zone, pointer, "PTR", current, rrset["ttl"])
+
+
+def plan_record(ctx, zone, name, rtype, before, after, ttl, touched):
+    """Plan a change of a record set and of its PTR records.
+
+    Order: old PTR, record, new PTR. If a call fails, the record still tells
+    what is left to do, and the same command can be run again.
+    """
+    rrset = ctx.rrsets(zone, name).get(rtype)
+    changed = before != after or bool(after and rrset and rrset["ttl"] != ttl)
+    if changed:
+        ctx.check_owner(zone, name)
+    ptr = wants_ptr(ctx, name, rtype)
+    if ptr:
+        for address in before:
+            if address not in after:
+                plan_ptr_delete(ctx, name, address)
+    if changed:
+        ctx.patch(zone, name, rtype, after, ttl)
+    if ptr:
+        for address in touched:
+            plan_ptr_add(ctx, name, address, ttl)
+
+
+def record_list(ctx):
+    zone = ctx.zone(parse_name(ctx.args.zone))
+    rows = []
+    for rrset in ctx.api.call("GET", zone_path(zone))["rrsets"]:
+        if ctx.args.type and rrset["type"] != ctx.args.type:
+            continue
+        for record in rrset["records"]:
+            rows.append({
+                "name": rrset["name"],
+                "ttl": rrset["ttl"],
+                "type": rrset["type"],
+                "value": record["content"],
+                "disabled": record["disabled"],
+            })
+    rows.sort(key=lambda r: (r["name"].split(".")[::-1], r["type"], r["value"]))
+    ctx.data = rows
+
+
+def record_add(ctx):
+    zone, name, rtype, values = record_target(ctx)
+    rrset = ctx.rrsets(zone, name).get(rtype)
+    before = record_values(rrset)
+    ttl = ctx.args.ttl or (rrset["ttl"] if rrset else ctx.config["default_ttl"])
+    after = before | values
+    if before and not ctx.args.append and (after != before or ttl != rrset["ttl"]):
+        raise ConflictError(
+            f"{name} already has {rtype} {', '.join(before)} (TTL {rrset['ttl']}):"
+            " use 'record set' to replace it, or --append to add a value"
+        )
+    plan_record(ctx, zone, name, rtype, before, after, ttl, values)
+
+
+def record_set(ctx):
+    zone, name, rtype, values = record_target(ctx)
+    rrset = ctx.rrsets(zone, name).get(rtype)
+    before = record_values(rrset)
+    ttl = ctx.args.ttl or (rrset["ttl"] if rrset else ctx.config["default_ttl"])
+    plan_record(ctx, zone, name, rtype, before, values, ttl, values)
+
+
+def record_delete(ctx):
+    zone, name, rtype, values = record_target(ctx)
+    rrset = ctx.rrsets(zone, name).get(rtype)
+    if rrset is None:
+        return
+    before = record_values(rrset)
+    after = {v: d for v, d in before.items() if values and v not in values}
+    plan_record(ctx, zone, name, rtype, before, after, rrset["ttl"], ())
+
+
+# --- Zones ------------------------------------------------------------------
+
+
+def zone_row(zone):
+    return {
+        "name": zone["name"],
+        "kind": zone_kind(zone["kind"]),
+        "serial": zone["serial"],
+        "dnssec": zone["dnssec"],
+    }
+
+
+def zone_list(ctx):
+    ctx.data = [zone_row(z) for _, z in sorted(ctx.zones().items())]
+
+
+def zone_show(ctx):
+    zone = ctx.zone(parse_name(ctx.args.zone))
+    detail = ctx.api.call("GET", zone_path(zone))
+    row = zone_row(detail)
+    row["nameservers"] = sorted(
+        record["content"]
+        for rrset in detail["rrsets"]
+        if rrset["type"] == "NS" and rrset["name"] == detail["name"]
+        for record in rrset["records"]
+    )
+    row["records"] = sum(len(r["records"]) for r in detail["rrsets"])
+    ctx.data = [row]
+
+
+def zone_create(ctx):
+    name = parse_name(ctx.args.zone)
+    servers = [parse_name(n) for n in ctx.args.nameserver]
+    zone = ctx.zones().get(name)
+    if zone:
+        kind = zone_kind(zone["kind"])
+        if kind != ctx.args.kind:
+            if not ctx.args.update:
+                raise ConflictError(
+                    f"zone {name} already exists with the kind {kind}, use 'zone set'"
+                )
+            zone_set(ctx)
+        return
+    # Without an SOA, PowerDNS writes "a.misconfigured.dns.server.invalid"
+    soa = f"{servers[0]} hostmaster.{name} 0 10800 3600 604800 3600"
+    ttl = ctx.config["default_ttl"]
+    ctx.change(f"create zone {name} ({ctx.args.kind})", "POST", "/zones", {
+        "name": name,
+        "kind": ctx.args.kind,
+        "soa_edit_api": "DEFAULT",
+        "nameservers": [],
+        "rrsets": [
+            {"name": name, "type": "SOA", "ttl": ttl,
+             "records": [{"content": soa, "disabled": False}]},
+            {"name": name, "type": "NS", "ttl": ttl,
+             "records": [{"content": s, "disabled": False}
+                         for s in dict.fromkeys(servers)]},
+        ],
+    })
+
+
+def zone_set(ctx):
+    zone = ctx.zone(parse_name(ctx.args.zone))
+    if zone_kind(zone["kind"]) != ctx.args.kind:
+        ctx.change(f"set zone {zone['name']} to {ctx.args.kind}",
+                   "PUT", zone_path(zone), {"kind": ctx.args.kind})
+
+
+def zone_delete(ctx):
+    name = parse_name(ctx.args.zone)
+    zone = ctx.zones().get(name)
+    if zone is None:
+        return
+    if not ctx.args.force and not ctx.args.check:
+        if ctx.args.json or not sys.stdin.isatty():
+            raise UsageError("deleting a zone needs --force")
+        print(f"This deletes {name} and all its records. Type its name to confirm: ",
+              end="", file=sys.stderr, flush=True)
+        if sys.stdin.readline().strip().lower().removesuffix(".") + "." != name:
+            raise CliError("not confirmed, nothing was changed")
+    ctx.change(f"delete zone {name}", "DELETE", zone_path(zone))
+
+
+# --- TSIG keys --------------------------------------------------------------
+
+
+def tsig_find(ctx, name):
+    """Return a key with its secret, or None."""
+    for key in ctx.api.call("GET", "/tsigkeys"):
+        if key["name"].lower().removesuffix(".") == name:
+            path = "/tsigkeys/" + key["id"]
+            return ctx.api.call("GET", path) | {"path": path}
+    return None
+
+
+def tsig_name(ctx):
+    return parse_name(ctx.args.name).removesuffix(".")
+
+
+def tsig_list(ctx):
+    wanted = tsig_name(ctx) if ctx.args.name else None
+    rows = []
+    for key in ctx.api.call("GET", "/tsigkeys"):
+        name = key["name"].lower().removesuffix(".")
+        if wanted in (None, name):
+            row = {"name": name, "algorithm": key["algorithm"].removesuffix(".")}
+            if ctx.args.show_secret:
+                row["secret"] = ctx.api.call("GET", "/tsigkeys/" + key["id"])["key"]
+            rows.append(row)
+    if wanted and not rows:
+        raise CliError(f"TSIG key {wanted} does not exist")
+    ctx.data = sorted(rows, key=lambda r: r["name"])
+
+
+def tsig_create(ctx):
+    name = tsig_name(ctx)
+    key = tsig_find(ctx, name)
+    if key is None:
+        ctx.change(f"create TSIG key {name} ({ctx.args.algorithm})", "POST", "/tsigkeys",
+                   {"name": name, "algorithm": ctx.args.algorithm})
+    elif key["algorithm"].removesuffix(".") != ctx.args.algorithm:
+        raise ConflictError(
+            f"TSIG key {name} already exists with {key['algorithm']}, delete it first"
+        )
+
+
+def tsig_import(ctx):
+    name = tsig_name(ctx)
+    if sys.stdin.isatty():
+        print("Secret in base64, then Enter: ", end="", file=sys.stderr, flush=True)
+    secret = sys.stdin.readline().strip()
+    try:
+        valid = bool(base64.b64decode(secret, validate=True))
+    except (binascii.Error, ValueError):
+        valid = False
+    if not valid:
+        raise UsageError("the secret read from standard input is not valid base64")
+
+    key = tsig_find(ctx, name)
+    body = {"name": name, "algorithm": ctx.args.algorithm, "key": secret}
+    if key is None:
+        ctx.change(f"import TSIG key {name} ({ctx.args.algorithm})",
+                   "POST", "/tsigkeys", body)
+    elif (key["algorithm"].removesuffix("."), key["key"]) != (ctx.args.algorithm, secret):
+        if not ctx.args.replace:
+            raise ConflictError(
+                f"TSIG key {name} already exists and is different, use --replace"
+            )
+        ctx.change(f"replace TSIG key {name} ({ctx.args.algorithm})",
+                   "PUT", key["path"], body)
+
+
+def tsig_delete(ctx):
+    name = tsig_name(ctx)
+    key = tsig_find(ctx, name)
+    if key:
+        ctx.change(f"delete TSIG key {name}", "DELETE", key["path"])
+
+
+# --- Metadata ---------------------------------------------------------------
+
+
+def metadata_target(ctx):
+    kind = ctx.args.kind.upper()
+    if not METADATA_KIND.fullmatch(kind):
+        raise UsageError(f"invalid metadata: {ctx.args.kind!r}")
+    path = zone_path(ctx.zone(parse_name(ctx.args.zone))) + "/metadata"
+    current = {m["kind"]: m["metadata"] for m in ctx.api.call("GET", path)}
+    return kind, path + "/" + kind, current.get(kind, [])
+
+
+def metadata_list(ctx):
+    zone = ctx.zone(parse_name(ctx.args.zone))
+    ctx.data = [
+        {"kind": item["kind"], "value": value}
+        for item in ctx.api.call("GET", zone_path(zone) + "/metadata")
+        for value in item["metadata"]
+    ]
+
+
+def metadata_set(ctx):
+    kind, path, current = metadata_target(ctx)
+    values = list(dict.fromkeys(ctx.args.value))
+    if sorted(current) != sorted(values):
+        ctx.change(f"set metadata {kind} of {ctx.args.zone} to {', '.join(values)}",
+                   "PUT", path, {"kind": kind, "metadata": values})
+
+
+def metadata_delete(ctx):
+    kind, path, current = metadata_target(ctx)
+    if current:
+        ctx.change(f"delete metadata {kind} of {ctx.args.zone}", "DELETE", path)
+
+
+# --- Command line -----------------------------------------------------------
+
+
+def build_parser():
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--json", action="store_true", help="write the result in JSON")
+    common.add_argument("--config", default=CONFIG_FILE, metavar="FILE",
+                        help=f"configuration file (default: {CONFIG_FILE})")
+
+    change = argparse.ArgumentParser(add_help=False, parents=[common])
+    change.add_argument("--check", action="store_true",
+                        help="show the changes without doing them")
+
+    parser = argparse.ArgumentParser(prog="pdns-cli", description=__doc__.splitlines()[0])
+    objects = parser.add_subparsers(metavar="OBJECT", required=True)
+
+    def add_object(name, text):
+        sub = objects.add_parser(name, help=text, description=text)
+        return sub.add_subparsers(metavar="ACTION", required=True)
+
+    def add_action(actions, name, function, text, parent=change):
+        action = actions.add_parser(name, help=text, description=text, parents=[parent],
+                                    allow_abbrev=False)
+        action.set_defaults(function=function, check=False, force=False)
+        return action
+
+    # record
+    actions = add_object("record", "manage records")
+    action = add_action(actions, "list", record_list, "list the records of a zone", common)
+    action.add_argument("zone", metavar="ZONE")
+    action.add_argument("--type", type=str.upper, metavar="TYPE", help="only this type")
+
+    for name, function, text in (
+        ("add", record_add, "add a record, refuse a different existing value"),
+        ("set", record_set, "create a record or replace all its values"),
+        ("delete", record_delete, "delete a record, or only some of its values"),
+    ):
+        action = add_action(actions, name, function, text)
+        action.add_argument("name", metavar="NAME", help="full name")
+        action.add_argument("type", type=str.upper, choices=RECORD_TYPES, metavar="TYPE",
+                            help=", ".join(RECORD_TYPES))
+        action.add_argument("value", metavar="VALUE",
+                            nargs="*" if name == "delete" else "+")
+        action.add_argument("--no-ptr", action="store_true",
+                            help="do not change the PTR record")
+        action.add_argument("--force", action="store_true",
+                            help="change a name managed by Kea")
+        if name != "delete":
+            action.add_argument("--ttl", type=parse_ttl, metavar="SECONDS")
+        if name == "add":
+            action.add_argument("--append", action="store_true",
+                                help="add the value to the existing ones")
+
+    # zone
+    actions = add_object("zone", "manage zones")
+    add_action(actions, "list", zone_list, "list the zones", common)
+    action = add_action(actions, "show", zone_show, "show a zone", common)
+    action.add_argument("zone", metavar="ZONE")
+    action = add_action(actions, "create", zone_create, "create a zone")
+    action.add_argument("zone", metavar="ZONE")
+    action.add_argument("--nameserver", action="append", required=True, metavar="NAME",
+                        help="name server of the zone, can be repeated")
+    action.add_argument("--kind", type=zone_kind, choices=ZONE_KINDS[:2], default="Native")
+    action.add_argument("--update", action="store_true",
+                        help="change the kind of an existing zone")
+    action = add_action(actions, "set", zone_set, "change the kind of a zone")
+    action.add_argument("zone", metavar="ZONE")
+    action.add_argument("--kind", type=zone_kind, choices=ZONE_KINDS[:2], required=True)
+    action = add_action(actions, "delete", zone_delete, "delete a zone and its records")
+    action.add_argument("zone", metavar="ZONE")
+    action.add_argument("--force", action="store_true", help="do not ask to confirm")
+
+    # tsig
+    actions = add_object("tsig", "manage TSIG keys")
+    action = add_action(actions, "list", tsig_list, "list the keys", common)
+    action.add_argument("name", metavar="NAME", nargs="?")
+    action.add_argument("--show-secret", action="store_true")
+    for name, function, text in (
+        ("create", tsig_create, "create a key, the server generates its secret"),
+        ("import", tsig_import, "import a key, its secret is read from standard input"),
+        ("delete", tsig_delete, "delete a key"),
+    ):
+        action = add_action(actions, name, function, text)
+        action.add_argument("name", metavar="NAME")
+        if name != "delete":
+            action.add_argument("--algorithm", choices=TSIG_ALGORITHMS,
+                                default=TSIG_ALGORITHMS[0])
+        if name == "import":
+            action.add_argument("--replace", action="store_true",
+                                help="replace a different existing key")
+
+    # metadata
+    actions = add_object("metadata", "manage the metadata of a zone")
+    action = add_action(actions, "list", metadata_list, "list the metadata", common)
+    action.add_argument("zone", metavar="ZONE")
+    action = add_action(actions, "set", metadata_set, "set all the values of a metadata")
+    action.add_argument("zone", metavar="ZONE")
+    action.add_argument("kind", metavar="KIND")
+    action.add_argument("value", metavar="VALUE", nargs="+")
+    action = add_action(actions, "delete", metadata_delete, "delete a metadata")
+    action.add_argument("zone", metavar="ZONE")
+    action.add_argument("kind", metavar="KIND")
+
+    return parser
+
+
+def print_table(rows):
+    if not rows:
+        return
+    table = [[key.upper() for key in rows[0]]]
+    for row in rows:
+        table.append([
+            ("yes" if v else "no") if isinstance(v, bool)
+            else ", ".join(v) if isinstance(v, list)
+            else str(v)
+            for v in row.values()
+        ])
+    widths = [max(len(line[i]) for line in table) for i in range(len(table[0]))]
+    for line in table:
+        print("  ".join(c.ljust(w) for c, w in zip(line, widths)).rstrip())
+
+
+def main():
+    args = build_parser().parse_args()
+    try:
+        ctx = Context(args, load_config(args.config))
+        args.function(ctx)
+        ctx.apply()
+    except CliError as error:
+        if args.json:
+            print(json.dumps({"changed": False, "error": str(error)}))
+        else:
+            print(f"pdns-cli: {error}", file=sys.stderr)
+        return error.code
+
+    changes = [item[0] for item in ctx.plan]
+    if args.json:
+        result = {"changed": bool(changes), "changes": changes, "warnings": ctx.warnings}
+        if ctx.data is not None:
+            result["data"] = ctx.data
+        print(json.dumps(result))
+        return 0
+
+    for warning in ctx.warnings:
+        print(f"pdns-cli: warning: {warning}", file=sys.stderr)
+    if ctx.data is not None:
+        print_table(ctx.data)
+    elif changes:
+        for text in changes:
+            print(("would " if args.check else "done: ") + text)
+    else:
+        print("no change")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(EXIT_ERROR)

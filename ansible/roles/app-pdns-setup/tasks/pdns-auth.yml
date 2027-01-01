@@ -1,4 +1,12 @@
 ---
+- name: Install pdns-cli
+  ansible.builtin.copy:
+    src: pdns-cli
+    dest: /usr/local/bin/pdns-cli
+    owner: root
+    group: root
+    mode: '0755'
+
 - name: Create configuration folder
   ansible.builtin.file:
     path: /opt/cloud4/pdns/auth/config
@@ -20,18 +28,6 @@
     owner: root
     group: root
     mode: '0700'
-
-- name: Generate the API key
-  ansible.builtin.copy:
-    content: "{{ application.pdns.auth.api_key }}"
-    dest: /opt/cloud4/pdns/auth/secrets/api.conf
-
-- name: Give the API key to Podman
-  containers.podman.podman_secret:
-    name: pdns-auth-api
-    path: /opt/cloud4/pdns/auth/secrets/api.conf
-    state: present
-    skip_existing: true
 
 - name: Install AppArmor profile
   ansible.builtin.template:
