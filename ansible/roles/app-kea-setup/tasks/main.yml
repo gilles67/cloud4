@@ -1,0 +1,7 @@
+---
+- name: "Install Kea DHCPv4 server"
+  ansible.builtin.include_tasks:
+    file: "kea-dhcp4.yml"
+  when:
+    - application.kea is defined
+    - application.kea.subnets is defined

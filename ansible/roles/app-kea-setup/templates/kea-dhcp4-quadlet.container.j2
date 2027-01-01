@@ -1,0 +1,44 @@
+# Kea DHCPv4 server for the LAN networks, behind the systemd-networkd relay.
+# Standalone container on the {{ application.kea.podman.network.br }} bridge (systemd-networkd).
+[Unit]
+Description=Kea DHCPv4 server
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=kea-dhcp4
+Image={{ kea_dhcp4_image }}:{{ kea_dhcp4_version }}
+Pull=missing
+
+Network={{ application.kea.podman.network.name }}.network
+IP={{ application.kea.ipv4 }}
+# Container root is mapped to an unprivileged host range, never host root
+UserNS=auto
+# The Kea program belongs to this user of the image (uid 100, mode 0754): root
+# without DAC_OVERRIDE cannot start it, and Kea does not need to be root
+User=kea
+# Bind port 67 without CAP_NET_BIND_SERVICE, in this container only
+Sysctl=net.ipv4.ip_unprivileged_port_start=67
+
+Volume=/opt/cloud4/kea/dhcp4/config:/etc/kea:ro
+# Leases. :U gives the volume to the UID range of the container at each start
+Volume=kea-dhcp4-leases:/var/lib/kea:U
+# PID and lock files, in memory only
+Tmpfs=/run/kea:rw,nosuid,nodev,noexec,size=1m,mode=1777
+
+DropCapability=ALL
+AddCapability=CAP_NET_BIND_SERVICE CAP_NET_RAW
+NoNewPrivileges=true
+ReadOnly=true
+PidsLimit=128
+# No Memory= key in the Podman 5.4 quadlets
+PodmanArgs=--memory=256m
+
+[Service]
+Restart=always
+RestartSec=5s
+# The first start pulls the image
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

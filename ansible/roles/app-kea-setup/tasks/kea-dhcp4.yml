@@ -1,0 +1,36 @@
+---
+- name: Create configuration folder
+  ansible.builtin.file:
+    path: /opt/cloud4/kea/dhcp4/config
+    state: directory
+    mode: '0755'
+
+- name: Pull Kea DHCPv4 image
+  containers.podman.podman_image:
+    name: "{{ kea_dhcp4_image }}:{{ kea_dhcp4_version }}"
+
+# Checked by Kea itself: a refused configuration never replaces the current one
+- name: Create Kea DHCPv4 configuration
+  ansible.builtin.template:
+    src: kea-dhcp4.conf.j2
+    dest: /opt/cloud4/kea/dhcp4/config/kea-dhcp4.conf
+    mode: '0644'
+    validate: >-
+      podman run --rm --network none --user 0 --cap-add NET_RAW --entrypoint kea-dhcp4
+      -v %s:/tmp/kea-dhcp4.conf:ro {{ kea_dhcp4_image }}:{{ kea_dhcp4_version }}
+      -t /tmp/kea-dhcp4.conf
+  register: kea_dhcp4_config
+
+- name: Create Quadlet container
+  ansible.builtin.template:
+    src: kea-dhcp4-quadlet.container.j2
+    dest: "/etc/containers/systemd/kea-dhcp4.container"
+    mode: '0644'
+  register: kea_dhcp4_quadlet
+
+# Kea reads its configuration at startup only
+- name: Start Kea DHCPv4 server
+  ansible.builtin.systemd_service:
+    name: kea-dhcp4
+    state: "{{ 'restarted' if kea_dhcp4_config is changed or kea_dhcp4_quadlet is changed else 'started' }}"
+    daemon_reload: true

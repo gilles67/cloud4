@@ -1,4 +1,4 @@
-# Bridge for the Podman hosted application: {{ appitem | capitalize }}
+# Bridge for the Podman hosted application: {{ current_item.podman.network.name }}
 [NetDev]
 Name={{ current_item.podman.network.br }}
 Kind=bridge

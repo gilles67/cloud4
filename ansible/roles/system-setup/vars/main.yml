@@ -5,6 +5,7 @@ debian_packages:
   - tio
   - bind9-dnsutils
   - smartmontools
+  - chrony
 
 debian_pkg_security:
   - ufw

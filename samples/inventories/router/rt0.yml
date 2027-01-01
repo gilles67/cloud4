@@ -26,3 +26,26 @@ all:
               - name: ads
                 url: https://raw.githubusercontent.com/hagezi/dns-blocklists/main/rpz/multi.txt
                 apply: [100.64.1.0/24,100.64.4.0/24]
+        kea:
+          podman:
+            network:
+              name: net-svc
+              br: br-net-svc
+              ipv4: 100.64.128.0/28
+          
+          ipv4: 100.64.128.3
+          default_lease_time: 3600
+          default_dns: [10.3.128.2]
+          default_dns_search: home
+          subnets:
+            - name: net0
+              subnet: 10.3.0.0/24
+              pool: 10.3.0.100-10.3.0.199
+              gateway: 10.3.0.254
+              lease_time: 86400
+              dns: [10.3.128.2]
+              dns_search: lan.home
+              statics: 
+                - name: switch
+                  mac: 00:11:22:33:44:55
+                  ip: 10.3.0.20

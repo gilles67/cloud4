@@ -1,4 +1,4 @@
-# Podman network for the {{ appitem | capitalize }} pod, attached to the existing
+# Podman network for the {{ current_item.podman.network.name }} pod, attached to the existing
 # systemd-networkd bridge {{ current_item.podman.network.br }} (see /etc/systemd/network/).
 [Network]
 NetworkName={{ current_item.podman.network.name }}

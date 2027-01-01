@@ -1,4 +1,4 @@
-# Host address on the {{ appitem | capitalize }} Podman network
+# Host address on the {{ current_item.podman.network.name }} Podman network
 [Match]
 Name={{ current_item.podman.network.br }}
 

@@ -1,0 +1,5 @@
+---
+- hosts: all
+  roles:
+    - asset-podman-setup
+    - app-kea-setup

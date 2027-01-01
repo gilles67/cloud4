@@ -70,6 +70,5 @@ UseDNS=no
 [DHCPServer]
 {% if system.network.iface[item].dhcp_server.relay is defined %}
 RelayTarget={{ system.network.iface[item].dhcp_server.relay }}
-
 {% endif %}
 {% endif %}

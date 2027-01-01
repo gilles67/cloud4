@@ -1,0 +1,63 @@
+{% set kea = application.kea %}
+// Kea DHCPv4 - /opt/cloud4/kea/dhcp4/config/kea-dhcp4.conf - managed by Ansible
+{
+  "Dhcp4": {
+    // Only relayed requests are received (systemd-networkd relay on the host):
+    // ordinary UDP sockets are enough, no raw socket
+    "interfaces-config": {
+      "interfaces": [ "*" ],
+      "dhcp-socket-type": "udp"
+    },
+
+    "lease-database": {
+      "type": "memfile",
+      "persist": true,
+      "lfc-interval": 3600
+    },
+
+    // This server is the only one on these networks
+    "authoritative": true,
+    "calculate-tee-times": true,
+    "valid-lifetime": {{ kea.default_lease_time | int }},
+
+    // Names are registered later, with the authoritative DNS server
+    "ddns-send-updates": false,
+    "host-reservation-identifiers": [ "hw-address" ],
+
+    "subnet4": [
+{% for net in kea.subnets %}
+{% set search = [net.dns_search | default(kea.default_dns_search | default([]))] | flatten %}
+{% set ntp = net.ntp | default(kea.default_ntp | default([net.gateway])) %}
+      {
+        // {{ net.name }}
+        "id": {{ net.id | int }},
+        "subnet": {{ net.subnet | to_json }},
+        "pools": [ { "pool": {{ net.pool | to_json }} } ],
+        "valid-lifetime": {{ net.lease_time | default(kea.default_lease_time) | int }},
+        "option-data": [
+          { "name": "routers", "data": {{ net.gateway | to_json }} },
+          { "name": "domain-name-servers", "data": {{ net.dns | default(kea.default_dns) | join(', ') | to_json }} },
+{% if search %}
+          { "name": "domain-name", "data": {{ search[0] | to_json }} },
+          { "name": "domain-search", "data": {{ search | join(', ') | to_json }} },
+{% endif %}
+          { "name": "ntp-servers", "data": {{ ntp | join(', ') | to_json }} }
+        ],
+        "reservations": [
+{% for static in net.statics | default([]) %}
+          { "hostname": {{ static.name | to_json }}, "hw-address": {{ static.mac | to_json }}, "ip-address": {{ static.ip | to_json }} }{{ '' if loop.last else ',' }}
+{% endfor %}
+        ]
+      }{{ '' if loop.last else ',' }}
+{% endfor %}
+    ],
+
+    "loggers": [
+      {
+        "name": "kea-dhcp4",
+        "severity": "INFO",
+        "output-options": [ { "output": "stdout" } ]
+      }
+    ]
+  }
+}
