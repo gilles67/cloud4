@@ -3,31 +3,26 @@ all:
   hosts:
     rt0:
       application:
-        technitium:
+        pdns:
           podman:
             network:
-              name: pod-dns
-              br: br-pod-dns
-              ipv4: 10.3.128.0/28
-          # Store the password with ansible-vault (12 characters or more)
-          admin_password: "{{ vault_technitium_admin_password }}"
-          domain: dns.home
-          web_console:
-            allowed:
-              - 10.3.0.0/24
-          ipv4_address: 10.3.128.2
-          
-          dns:
-            # Raw /api/settings/set parameters (optional)
-            settings:
-              forwarders: []
-              enableBlocking: false
-            zones:
-              - name: home
-                type: Primary
-          # DHCP scopes come from system.network.iface.<bridge>.dhcp_server
-          # (bridges relaying to the pod). Optional per bridge overrides:
-          # dhcp:
-          #   scopes:
-          #     br-user0:
-          #       name: user
+              name: net-svc
+              br: br-net-svc
+              ipv4: 100.64.128.0/28
+          recursor: 
+            ipv4: 100.64.128.2
+            forwaders:
+              - name: quad9
+                suffixes: [quad9.net]
+                subnets: [9.9.9.10/32, 149.112.112.10/32]
+                port: 853
+              - name: cloudflare
+                subnets: [1.1.1.1/32, 1.0.0.1/32]
+                subject_name: cloudflare-dns.com
+                port: 853        
+            rpzs: 
+              - name: malware
+                url: https://raw.githubusercontent.com/hagezi/dns-blocklists/main/rpz/tif.medium.txt
+              - name: ads
+                url: https://raw.githubusercontent.com/hagezi/dns-blocklists/main/rpz/multi.txt
+                apply: [100.64.1.0/24,100.64.4.0/24]

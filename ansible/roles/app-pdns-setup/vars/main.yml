@@ -1,0 +1,10 @@
+---
+pdns_recusor_image: docker.io/powerdns/pdns-recursor-54
+pdns_recusor_version: 5.4.9
+
+pdns_auth_image: docker.io/powerdns/pdns-auth-51
+pdns_auth_version: 5.1.8
+
+pdns_dnsdist_image: docker.io/powerdns/powerdns/dnsdist-21
+pdns_dnsdist_version: 2.1.4
+

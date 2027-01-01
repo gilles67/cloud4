@@ -1,0 +1,60 @@
+# PowerDNS Recursor {{ pdns_recusor_version }} - /opt/cloud4/pdns/recursor/config/recursor.yml
+# First version: encrypted resolution only, filters are added in a later step.
+---
+incoming:
+  listen:
+    - 0.0.0.0
+  # LAN networks and the container network, br-guest0 is excluded on purpose
+  allow_from:
+    - 127.0.0.0/8
+    - {{ application.pdns.podman.network.ipv4 }}
+{% for name, iface in system.network.iface.items() if iface.dhcp_server.relay is defined %}
+{% for ip in iface.ip %}
+    - {{ ip.address | ansible.utils.ipaddr('network/prefix') }}
+{% endfor %}
+{% endfor %}
+
+dnssec:
+  validation: validate
+
+packetcache:
+  # Otherwise an answer cached for one VLAN could be given to another one,
+  # and repeated blocks would not be logged. The record cache stays active.
+  disable: true
+
+recursor:
+{% if application.pdns.recursor.rpzs is defined %}
+  lua_dns_script: /etc/powerdns/filters.lua
+{% endif %}
+  # Everything goes to unfiltered public resolvers; port 853 means DNS over TLS
+  forward_zones_recurse:
+    - zone: .
+      forwarders:
+{% for forwader in application.pdns.recursor.forwaders %}
+{% for subnet in forwader.subnets %}
+        - {{ subnet | ansible.utils.ipaddr('address') }}:{{ forwader.port | default(53) }}
+{% endfor %}
+{% endfor %}
+{% if application.pdns.recursor.rpzs is defined %}
+  rpzs:
+{% for rpz in application.pdns.recursor.rpzs %}
+    - name: /etc/powerdns/rpz/{{ rpz.name }}.rpz
+      policyName: {{ rpz.name }}
+{% endfor %}
+{% endif %}
+
+outgoing:
+  # Certificate validation is off by default
+  tls_configurations:
+{% for forwader in application.pdns.recursor.forwaders %}
+    - name: {{ forwader.name }}
+      subnets: [{{ forwader.subnets | join(",") }}]
+      validate_certificate: {{ forwader.validate_certificate | default("true") }}
+      ca_store: {{  application.pdns.recursor.ca_store | default("/etc/ssl/certs/ca-certificates.crt") }}
+{% if "subject_name" in forwader %}
+      subject_name: {{ forwader.subject_name }}
+{% endif %}
+{% if "suffixes" in forwader %}
+      suffixes: [{{  forwader.suffixes | join(",") }}]
+{% endif %}
+{% endfor %}

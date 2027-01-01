@@ -1,0 +1,54 @@
+# PowerDNS Recursor: DNS resolver and filters for the LAN networks.
+# Standalone container (no pod), on the {{ application.pdns.podman.network.br }} bridge (systemd-networkd).
+[Unit]
+Description=PowerDNS Recursor
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=pdns-recursor
+Image={{ pdns_recusor_image }}:{{ pdns_recusor_version }}
+Pull=missing
+
+Network={{ application.pdns.podman.network.name }}.network
+IP={{ application.pdns.recursor.ipv4 }}
+# Container root is mapped to an unprivileged host range, never host root
+UserNS=auto
+# Bind port 53 without CAP_NET_BIND_SERVICE, in this container only
+Sysctl=net.ipv4.ip_unprivileged_port_start=53
+
+# Whole configuration directory, read-only: recursor.yml, Lua script, RPZ files.
+# A directory is mounted, not single files, so that an RPZ file replaced on the
+# host is visible in the container. It hides the image default configuration.
+Volume=/opt/cloud4/pdns/recursor/config:/etc/powerdns:ro
+# Host CA bundle, needed to validate the upstream certificates (DNS over TLS)
+Volume=/etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
+# Control socket (rec_control), in memory only.
+# The image runs as user pdns (uid 953), which must be able to write here.
+Tmpfs=/run/pdns-recursor:rw,nosuid,nodev,noexec,size=1m,mode=1777
+
+# Least privilege: port 53 is opened by the sysctl above, no capability needed
+DropCapability=ALL
+NoNewPrivileges=true
+ReadOnly=true
+PidsLimit=256
+# No Memory= key in the Podman 5.4 quadlets
+PodmanArgs=--memory=1g
+# Local sockets are refused by the default AppArmor profile with the Proxmox
+# kernel: use the profile of this application (no AppArmor= key in Podman 5.4)
+PodmanArgs=--security-opt=apparmor=pdns-recursor
+
+HealthCmd=rec_control ping
+HealthInterval=30s
+HealthTimeout=5s
+HealthRetries=3
+HealthStartPeriod=30s
+
+[Service]
+Restart=always
+RestartSec=5s
+# The first start pulls the image
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

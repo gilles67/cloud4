@@ -1,0 +1,29 @@
+-- PowerDNS Recursor filters - /opt/cloud4/pdns/recursor/config/filters.lua
+
+{% for rpz in application.pdns.recursor.rpzs if rpz.apply is defined %}
+local {{ rpz.name }}_networks = newNMG()
+{{ rpz.name }}_networks:addMasks({
+{% for subnet in rpz.apply %}
+  "{{ subnet }}",
+{% endfor %}
+})
+{% endfor %}
+
+-- Called before the lists are read: ignore "ads" for the other networks
+function prerpz(dq)
+{% for rpz in application.pdns.recursor.rpzs if rpz.apply is defined %}
+  if not {{ rpz.name }}_networks:match(dq.remoteaddr) then
+    dq:discardPolicy("{{ rpz.name }}")
+  end
+{% endfor %}
+  return false
+end
+
+-- Called when a list matches: log it, then let the decision apply
+function policyEventFilter(event)
+  local policy = event.appliedPolicy.policyName
+  pdnslog("rpz-block policy=" .. policy ..
+        " client=" .. event.remote:toString() ..
+        " qname=" .. event.qname:toString(), pdns.loglevels.Warning)
+  return false
+end

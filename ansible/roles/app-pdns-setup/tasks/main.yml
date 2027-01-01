@@ -1,0 +1,7 @@
+---
+- name: "Install PowerDNS Recursor"
+  ansible.builtin.include_tasks:
+    file: "pdns-recursor.yml"
+  when: 
+    - application.pdns is defined
+    - application.pdns.recursor is defined
