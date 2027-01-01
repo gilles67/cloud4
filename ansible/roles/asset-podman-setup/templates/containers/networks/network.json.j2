@@ -1,0 +1,22 @@
+{
+  "name": "{{ current_item.podman.network.name }}",
+  "id": "{{ current_item.podman.network.name | hash('sha256') }}",
+  "driver": "bridge",
+  "network_interface": "{{ current_item.podman.network.br }}",
+  "created": "{{ podman_network_created }}",
+  "subnets": [
+    {
+      "subnet": "{{ current_item.podman.network.ipv4 | ansible.utils.ipaddr('network/prefix') }}",
+      "gateway": "{{ current_item.podman.network.ipv4 | ansible.utils.ipaddr('1') | ansible.utils.ipaddr('address') }}"
+    }
+  ],
+  "ipv6_enabled": false,
+  "internal": false,
+  "dns_enabled": false,
+  "options": {
+    "mode": "unmanaged"
+  },
+  "ipam_options": {
+    "driver": "host-local"
+  }
+}

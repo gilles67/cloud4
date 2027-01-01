@@ -78,3 +78,36 @@
   when:
    - current_item.podman.network.driver | default("bridge") == "bridge"
   notify: Reload systemd
+
+# Manage Podman Network
+- name: Create Podman networks folder
+  ansible.builtin.file:
+    path: /etc/containers/networks
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Read the current Podman network declaration
+  ansible.builtin.slurp:
+    src: "/etc/containers/networks/{{ current_item.podman.network.name }}.json"
+  register: podman_network_current
+  # The file does not exist on the first run
+  failed_when: false
+
+- name: Podman network (JSON declaration)
+  ansible.builtin.template:
+    src: containers/networks/network.json.j2
+    dest: "/etc/containers/networks/{{ current_item.podman.network.name }}.json"
+    owner: root
+    group: root
+    mode: '0644'
+  vars:
+    # Generation date on the first run, then kept: otherwise the file would
+    # change at every run
+    podman_network_created: >-
+      {{ (podman_network_current.content | b64decode | from_json).created
+         if podman_network_current.content is defined
+         else now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}
+  when:
+   - current_item.podman.network.driver | default("bridge") == "bridge"
