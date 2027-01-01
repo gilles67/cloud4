@@ -15,6 +15,7 @@
   ansible.builtin.template:
     src: recursor.j2
     dest: /opt/cloud4/pdns/recursor/config/recursor.yml
+  register: pdns_recursor_config
 
 - name: Install AppArmor profile
   ansible.builtin.template:
@@ -37,5 +38,5 @@
 - name: Start PowerDNS Recursor
   ansible.builtin.systemd_service:
     name: pdns-recursor
-    state: started
+    state: "{{ 'restarted' if pdns_recursor_config is changed else 'started' }}"
     daemon_reload: true
