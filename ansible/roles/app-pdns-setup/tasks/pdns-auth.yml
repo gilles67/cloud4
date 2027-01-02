@@ -59,6 +59,26 @@
     state: "{{ 'restarted' if pdns_auth_config is changed or pdns_auth_quadlet is changed else 'started' }}"
     daemon_reload: true
 
+- name: Create TSIG key in PowerDNS
+  h42.powerdns_auth.pdns_tsigkey:
+    name: "{{ item.name }}"
+    algorithm: "{{ item.algorithm | default('hmac-sha512') }}"
+    url: "http://{{ application.pdns.auth.ipv4 }}:8081"
+    api_key: "{{ application.pdns.auth.api_key }}"
+  loop: "{{ application.pdns.auth.tsig }}"
+  when:
+    - application.pdns.auth.tsig is defined
+
 - name: Configure the zones
   ansible.builtin.include_tasks:
     file: "pdns-auth-zones.yml"
+  loop: "{{ application.pdns.auth.zones }}"
+  loop_control:
+    loop_var: zone
+
+- name: Set the address of the name server
+  h42.powerdns_auth.pdns_record:
+    name: "{{ application.pdns.auth.nameserver }}"
+    value: "{{ application.pdns.auth.ipv4 }}"
+    url: "http://{{ application.pdns.auth.ipv4 }}:8081"
+    api_key: "{{ application.pdns.auth.api_key }}"

@@ -16,3 +16,8 @@ webserver=yes
 webserver-address=0.0.0.0
 webserver-port=8081
 webserver-allow-from={{ application.pdns.podman.network.ipv4 | ansible.utils.ipaddr('1') | ansible.utils.ipaddr('address') }}
+
+# Allow DNS Update
+dnsupdate=yes
+dnsupdate-require-tsig=yes
+allow-dnsupdate-from={{ application.pdns.auth.dnsupdate.allow_from | default(["127.0.0.0/8","::1"]) | join(",") }}

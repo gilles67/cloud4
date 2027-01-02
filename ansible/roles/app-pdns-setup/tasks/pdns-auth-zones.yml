@@ -1,18 +1,28 @@
 ---
 # Zones are created once and never deleted here: their records belong to Kea
 # and to the applications.
-- name: Create the missing zones
+- name: Create zone 
   h42.powerdns_auth.pdns_zone:
-    name: "{{ item }}"
+    name: "{{ zone.name }}"
     nameservers: ["{{ application.pdns.auth.nameserver }}"]
     url: "http://{{ application.pdns.auth.ipv4 }}:8081"
     api_key: "{{ application.pdns.auth.api_key }}"
-  loop: "{{ pdns_auth_zone_names }}"
-
-# Also creates the PTR record, in the reverse zone of the container network
-- name: Set the address of the name server
-  h42.powerdns_auth.pdns_record:
-    name: "{{ application.pdns.auth.nameserver }}"
-    value: "{{ application.pdns.auth.ipv4 }}"
+  
+- name: Create reverse zone
+  h42.powerdns_auth.pdns_zone:
+    name: "{{ zone.reverse | h42.powerdns_auth.reverse_zone }}"
+    nameservers: ["{{ application.pdns.auth.nameserver }}"]
     url: "http://{{ application.pdns.auth.ipv4 }}:8081"
     api_key: "{{ application.pdns.auth.api_key }}"
+  when:
+    - zone.reverse is defined
+
+- name: Apply metadata TSIG-ALLOW-DNSUPDATE
+  h42.powerdns_auth.pdns_metadata:
+    zone: "{{ zone.name }}"
+    kind: TSIG-ALLOW-DNSUPDATE
+    value: ["{{ zone.allow_update }}"]
+    url: "http://{{ application.pdns.auth.ipv4 }}:8081"
+    api_key: "{{ application.pdns.auth.api_key }}"
+  when:
+    - zone.allow_update is defined
