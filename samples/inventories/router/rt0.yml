@@ -26,6 +26,21 @@ all:
               - name: ads
                 url: https://raw.githubusercontent.com/hagezi/dns-blocklists/main/rpz/multi.txt
                 apply: [100.64.1.0/24,100.64.4.0/24]
+          auth:
+            ipv4: 100.64.128.4
+            nameserver: ns0.home.lan
+            api_key: <secured api key>
+            zones:
+              - name: home.lan
+              - name: user.home.lan
+                reverse: 192.168.1.0/24
+                allow_update: [kea-ddns-dhcp]
+            tsig:
+              - name: kea-ddns-dhcp
+                algorithm: hmac-sha512
+            dnsupdate:
+              allow_from: [100.64.128.3/32]
+
         kea:
           podman:
             network:
@@ -38,14 +53,18 @@ all:
           default_dns: [10.3.128.2]
           default_dns_search: home
           subnets:
-            - name: net0
-              subnet: 10.3.0.0/24
-              pool: 10.3.0.100-10.3.0.199
-              gateway: 10.3.0.254
+            - name: user
+              subnet: 192.168.1.0/24
+              pool: 192.168.1.100-192.168.1.199
+              gateway: 192.168.1.254
               lease_time: 86400
-              dns: [10.3.128.2]
-              dns_search: lan.home
+              dns: [100.64.128.2]
+              dns_search: [user.home.lan,home.lan]
               statics: 
-                - name: switch
+                - name: bricole
                   mac: 00:11:22:33:44:55
-                  ip: 10.3.0.20
+                  ip: 192.168.1.20
+          ddns:
+            dns_server: 100.64.128.4
+            tsig_secret: <secured tsig secret>
+            tsig_algorithm: hmac-sha512
